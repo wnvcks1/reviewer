@@ -1,0 +1,277 @@
+// 계산만 하는 함수 모음. 화면도 저장소도 모름 (node --test 로 검사).
+
+/** 진행 중으로 세는 단계 (동시 3건 규칙) */
+export const ACTIVE = ['need_reserve', 'sms_sent', 'confirmed', 'visited', 'need_receive', 'submit_requested', 'submit_failed'];
+export const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+export const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+export const DEFAULT_TEMPLATE = '체험단 예약 / {성함} / {날짜} {시간} / {인원}';
+const SLOT_KEYS = { '{닉네임}': 'nick', '{성함}': 'name', '{전화번호}': 'phone', '{날짜}': 'date', '{시간}': 'time', '{인원}': 'people' };
+
+/** @param {{site:string,cid:string}} c @returns {string} 캠페인 열쇠 */
+export const keyOf = (c) => `${c.site}/${c.cid}`;
+
+/** @param {string} s 'YYYY-MM-DD…' @returns {Date} 그날 0시(이 기기 시간) */
+export function toDate(s) {
+  const [y, m, d] = s.slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** @param {Date} d @returns {string} 'YYYY-MM-DD' */
+export function ymd(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** @param {string} dateStr @param {string} todayStr @returns {number} 남은 날 수(지났으면 음수) */
+export function dday(dateStr, todayStr) {
+  return Math.round((toDate(dateStr) - toDate(todayStr)) / 86400000);
+}
+
+/** @param {number} n @returns {string} 'D-3' · 'D-DAY' · 'D+2' */
+export function ddayLabel(n) {
+  return n > 0 ? `D-${n}` : n === 0 ? 'D-DAY' : `D+${-n}`;
+}
+
+/** @param {string} s @returns {string} '12월 20일(일)' */
+export function fmtDate(s) {
+  const d = toDate(s);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일(${DAY_KO[d.getDay()]})`;
+}
+
+/** @param {string} t 'HH:MM' @returns {string} '13시' · '13시 30분' */
+export function fmtTime(t) {
+  const [h, m] = t.split(':').map(Number);
+  return m ? `${h}시 ${m}분` : `${h}시`;
+}
+
+/**
+ * 그 달의 주별 날짜 칸.
+ * @param {number} year @param {number} month 1~12
+ * @returns {(string|null)[][]} 일요일부터 7칸씩, 빈 칸은 null
+ */
+export function monthGrid(year, month) {
+  const cells = Array(new Date(year, month - 1, 1).getDay()).fill(null);
+  const days = new Date(year, month, 0).getDate();
+  for (let d = 1; d <= days; d += 1) cells.push(ymd(new Date(year, month - 1, d)));
+  while (cells.length % 7) cells.push(null);
+  return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+}
+
+/**
+ * 화면에 보이는 단계. 저장하지 않고 매번 계산함.
+ * @param {object} c 캠페인 행 @param {object} [plan] 내 계획 @param {object[]} [submits] 이 캠페인의 제출 요청들
+ * @returns {string} waiting·need_reserve·sms_sent·confirmed·visited·need_receive·submit_requested·submit_failed·done·dropped·ended·missed
+ */
+export function stageOf(c, plan = {}, submits = []) {
+  if (c.site_status === 'registered' || plan.self_registered || submits.some((s) => s.status === 'done')) return 'done';
+  if (['ended', 'unregistered', 'gone'].includes(c.site_status)) {
+    if (!c.selected_at) return 'dropped';
+    return c.site_status === 'unregistered' ? 'missed' : 'ended';
+  }
+  if (c.site_status === 'applied') return 'waiting';
+  const last = submits.find((s) => s.pending) || submits.reduce((a, s) => (!a || s.id > a.id ? s : a), null);
+  if (last && ['requested', 'submitting'].includes(last.status)) return 'submit_requested';
+  if (last) return 'submit_failed';
+  if (plan.visited) return 'visited';
+  if (c.kind !== 'visit') return 'need_receive';
+  if (plan.confirmed) return 'confirmed';
+  return plan.sms_sent_at ? 'sms_sent' : 'need_reserve';
+}
+
+/** @param {string} stage @param {string} kind @returns {string} 단계 이름 */
+export function stageLabel(stage, kind) {
+  const visit = kind === 'visit';
+  return {
+    waiting: '발표 대기', need_reserve: '예약 필요', sms_sent: '예약 문자 보냄', confirmed: '예약 확정',
+    visited: visit ? '방문 완료' : '수령 완료', need_receive: '수령 대기', submit_requested: '제출 요청됨',
+    submit_failed: '제출 확인 필요', done: '제출 완료', dropped: '선정 안 됨', ended: '종료', missed: '미등록',
+  }[stage];
+}
+
+/**
+ * 진행 중·발표 대기 건수와 경고 수준.
+ * @param {{stage:string,c:object}[]} items
+ * @returns {{active:number,waiting:number,level:'ok'|'yellow'|'red'}}
+ */
+export function tally(items) {
+  const counted = (i) => ACTIVE.includes(i.stage) && !(i.c.source === 'manual' && i.c.raw?.needs_review === false);
+  const active = items.filter(counted).length;
+  const waiting = items.filter((i) => i.stage === 'waiting').length;
+  return { active, waiting, level: active > 3 ? 'red' : active + waiting > 3 ? 'yellow' : 'ok' };
+}
+
+/**
+ * 정리본에 내 수정을 얹은 것. 원문이 바뀐 뒤에는 예전 수정을 쓰지 않음.
+ * @param {object} c @param {object} [plan] @returns {object|null}
+ */
+export function effectiveInfo(c, plan = {}) {
+  const mine = (plan.info_ok_hash ?? null) === (c.raw_hash ?? null) ? plan.info_edit : null;
+  return c.info || mine ? { ...(c.info || {}), ...(mine || {}) } : null;
+}
+
+/** @param {object} c @param {object} [plan] @returns {boolean} 내가 아직 확인 안 한 정리본·날짜가 있는지 */
+export function needsCheck(c, plan = {}) {
+  if (c.fetch_state === 'read_fail') return true;
+  return (!!c.info || c.fetch_state === 'check') && (plan.info_ok_hash ?? null) !== (c.raw_hash ?? null);
+}
+
+const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const fromMin = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+/**
+ * 그 날짜에 예약할 수 없는 이유.
+ * @param {object|null} info 정리본 @param {string} dateStr @param {string} todayStr @param {string} [lastStr] 리뷰 마감일
+ * @returns {string|null} 가능하면 null
+ */
+export function dayOff(info, dateStr, todayStr, lastStr) {
+  const h = info?.hours || {};
+  const day = DAY_KEYS[toDate(dateStr).getDay()];
+  const ahead = dday(dateStr, todayStr);
+  if (ahead < 0) return '지난 날';
+  if (lastStr && dateStr > lastStr) return '리뷰 마감 뒤';
+  if (ahead < (h.min_days_ahead ?? 0)) return `${h.min_days_ahead}일 전 예약`;
+  if ((h.closed_days || []).includes(day)) return '체험 불가 요일';
+  if ((info?.shop?.closed_days || []).includes(day)) return '휴무';
+  return null;
+}
+
+/**
+ * 30분 단위 시간 버튼.
+ * @param {object|null} info 정리본(hours = 체험 가능 시간, shop = 영업시간)
+ * @param {string} dateStr @param {string} todayStr
+ * @returns {{off:string|null, list:{t:string,state:'ok'|'off'|'break'}[]}} off = 그날 전체가 안 되는 이유
+ */
+export function slots(info, dateStr, todayStr) {
+  const h = info?.hours || {};
+  const shop = info?.shop || null;
+  const dow = toDate(dateStr).getDay();
+  const lastOrder = shop && (shop.last_order || shop.close);
+  const span = (dow === 0 || dow === 6 ? h.weekend : h.weekday) || (shop ? [shop.open, shop.close] : ['11:00', '21:00']);
+  const off = dayOff(info, dateStr, todayStr);
+  const list = [];
+  for (let m = toMin(span[0]); m < toMin(span[1]); m += 30) {
+    const t = fromMin(m);
+    let state = 'ok';
+    if (off || (shop && (t < shop.open || t >= lastOrder))) state = 'off';
+    else if ((shop?.breaks || []).some(([a, b]) => t >= a && t < b)) state = 'break';
+    list.push({ t, state });
+  }
+  return { off, list };
+}
+
+/**
+ * 예약 양식의 빈칸을 채움. 줄바꿈과 나머지 글자는 그대로 둠.
+ * @param {string} tpl {닉네임} {성함} {전화번호} {날짜} {시간} {인원} 이 든 양식
+ * @param {{name?:string,phone?:string,nick?:string,date:string,time:string,people:number}} v
+ * @returns {string}
+ */
+export function fillTemplate(tpl, v) {
+  const text = { ...v, date: v.date && fmtDate(v.date), time: v.time && fmtTime(v.time), people: v.people && `${v.people}명` };
+  return tpl.replace(/\{[^{}]*\}/g, (m) => (m in SLOT_KEYS ? text[SLOT_KEYS[m]] || '' : m));
+}
+
+/** @param {string} tpl @param {object} v @returns {string[]} 양식에 필요한데 아직 안 넣은 내 정보 이름 */
+export function missingSlots(tpl, v) {
+  return ['닉네임', '성함', '전화번호'].filter((n) => tpl.includes(`{${n}}`) && !v[SLOT_KEYS[`{${n}}`]]);
+}
+
+/** @param {string} phone @param {string} body @returns {string} 문자 앱을 여는 주소 */
+export function smsHref(phone, body) {
+  return `sms:${phone.replace(/\D/g, '')}?body=${encodeURIComponent(body)}`;
+}
+
+/** @param {string} address @returns {string} 네이버지도 검색 주소 */
+export function mapHref(address) {
+  return `https://map.naver.com/p/search/${encodeURIComponent(address)}`;
+}
+
+/** @param {string} text @returns {string[]} 글 속 전화번호 */
+export function phonesIn(text) {
+  return (text || '').match(/0\d{1,2}-\d{3,4}-\d{4}/g) || [];
+}
+
+/**
+ * 서버 사본 위에 아직 못 올린 변경을 얹음. 인자는 바꾸지 않음.
+ * @param {{campaigns:object[],plans:object,submits:object[],runs:object[]}} server
+ * @param {object[]} outbox plan·submit·campaign·delete 항목
+ * @param {boolean} [acked] 서버가 이미 받은 변경이면 true (제출 요청에 '올리는 중' 표시를 안 붙임)
+ * @returns {object} 화면에 쓸 상태
+ */
+export function applyOutbox(server, outbox, acked = false) {
+  const st = { ...server, campaigns: [...server.campaigns], plans: { ...server.plans }, submits: [...server.submits] };
+  for (const o of outbox) {
+    const key = o.type === 'campaign' ? keyOf(o.row) : `${o.site}/${o.cid}`;
+    if (o.type === 'plan') st.plans[key] = { ...st.plans[key], ...o.patch };
+    else if (o.type === 'submit') {
+      if (!st.submits.some((s) => s.req_id === o.req_id)) {
+        st.submits.push({ req_id: o.req_id, site: o.site, cid: o.cid, url: o.url, status: 'requested', pending: !acked, requested_at: o.at });
+      }
+    } else {
+      st.campaigns = st.campaigns.filter((c) => keyOf(c) !== key);
+      if (o.type === 'campaign') st.campaigns.push(o.row);
+    }
+  }
+  return st;
+}
+
+/** @param {object} st 상태 @returns {{key:string,c:object,plan:object,submits:object[],stage:string,info:object|null}[]} */
+export function itemsOf(st) {
+  return st.campaigns.map((c) => {
+    const key = keyOf(c);
+    const plan = st.plans[key] || {};
+    const submits = st.submits.filter((s) => s.site === c.site && s.cid === c.cid);
+    return { key, c, plan, submits, stage: stageOf(c, plan, submits), info: effectiveInfo(c, plan) };
+  });
+}
+
+/**
+ * 홈의 '오늘 할 일'.
+ * @param {object[]} items itemsOf 결과 @param {string} todayStr
+ * @returns {{key:string,kind:string,level:'red'|'yellow'|'blue',text:string,tab:string}[]} 급한 순
+ */
+export function todos(items, todayStr) {
+  const out = [];
+  for (const { key, c, plan, stage } of items) {
+    if (!ACTIVE.includes(stage)) continue;
+    const add = (kind, level, text, tab) => out.push({ key, kind, level, text, tab, title: c.title });
+    if (stage === 'submit_failed') add('submit', 'red', '제출 확인', 'submit');
+    if (c.fetch_state === 'read_fail') add('read', 'red', '읽기 실패', 'visit');
+    const left = c.dates?.review_end ? dday(c.dates.review_end, todayStr) : null;
+    if (left !== null && left <= 3 && stage !== 'submit_requested') add('due', left <= 1 ? 'red' : 'yellow', `마감 ${ddayLabel(left)}`, 'submit');
+    const visit = plan.visit_at && !plan.visited ? dday(plan.visit_at, todayStr) : null;
+    if (visit === 0 || visit === 1) add('visit', 'blue', `${visit ? '내일' : '오늘'} 방문 ${fmtTime(plan.visit_at.slice(11, 16))}`, 'visit');
+    if (needsCheck(c, plan) && c.fetch_state !== 'read_fail') add('check', 'yellow', '정리본 확인', 'check');
+    if (stage === 'need_reserve') add('reserve', 'yellow', '예약 잡기', 'reserve');
+    if (stage === 'visited') add('write', 'blue', '글 쓰고 제출', 'submit');
+  }
+  const order = ['submit', 'read', 'due', 'visit', 'check', 'reserve', 'write'];
+  return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+}
+
+/**
+ * 달력에 찍을 일정.
+ * @param {object[]} items itemsOf 결과
+ * @returns {Object<string,{type:'announce'|'visit'|'deadline',key:string,title:string,time?:string}[]>} 날짜별
+ */
+export function calendarEvents(items) {
+  const out = {};
+  const add = (date, e) => { if (date) (out[date.slice(0, 10)] ||= []).push(e); };
+  for (const { key, c, plan, stage } of items) {
+    const base = { key, title: c.title };
+    if (stage === 'waiting') add(c.dates?.announce, { ...base, type: 'announce' });
+    if (ACTIVE.includes(stage) || stage === 'done') add(plan.visit_at, { ...base, type: 'visit', time: plan.visit_at?.slice(11, 16) });
+    if (ACTIVE.includes(stage)) add(c.dates?.review_end, { ...base, type: 'deadline' });
+  }
+  return out;
+}
+
+/**
+ * 마지막 수집 상태.
+ * @param {object[]} runs 최근 순 수집 기록 @param {string} nowIso
+ * @returns {{level:'none'|'ok'|'yellow'|'red'|'login', at:string|null}} at = 마지막으로 성공한 시각
+ */
+export function syncAlert(runs, nowIso) {
+  const at = runs.find((r) => r.ok)?.finished_at || null;
+  if (!runs.length) return { level: 'none', at };
+  if (!runs[0].ok) return { level: runs[0].message === 'login' ? 'login' : 'red', at };
+  return { level: new Date(nowIso) - new Date(at) > 86400000 ? 'yellow' : 'ok', at };
+}
