@@ -114,3 +114,44 @@ test('손으로 추가·삭제, 내 정보는 서버로 안 나감', async () =>
   assert.deepEqual(t.api.profile(), { name: '홍길동', phone: '010-1234-5678', nick: '길동이' });
   assert.ok(!JSON.stringify(t.calls).includes('홍길동'));
 });
+
+test('로그아웃하면 폰에 남긴 것을 다 지우고 서버 로그인도 끊음', async () => {
+  const t = setup();
+  await t.api.signIn('a@b.c', 'pw');
+  t.api.saveProfile({ name: '홍길동' });
+  t.online = false;
+  await t.api.savePlan('gangnam', '1', { visited: true });
+  t.online = true;
+  await t.api.signOut();
+  assert.deepEqual([...t.store.keys()], []);
+  const out = t.calls.at(-1);
+  assert.ok(out.url.endsWith('/auth/v1/logout') && out.headers.Authorization === 'Bearer tok1');
+});
+
+test('다른 계정으로 로그인하면 앞 계정이 남긴 것을 지우고, 같은 계정이면 둠', async () => {
+  let user = 'u1';
+  const t = setup((c) => (c.url.includes('/auth/v1/token') ? { body: { ...SESSION, user: { id: user } } } : null));
+  await t.api.signIn('a@b.c', 'pw');
+  t.api.saveProfile({ name: '홍길동' });
+  t.online = false;
+  await t.api.savePlan('gangnam', '1', { visited: true });
+  t.online = true;
+  t.store.delete('rv.session');            // 토큰이 거절돼 로그인만 풀린 상태
+  await t.api.signIn('a@b.c', 'pw');
+  assert.equal(t.api.pendingCount(), 1);
+  assert.deepEqual(t.api.profile(), { name: '홍길동' });
+  t.store.delete('rv.session');
+  user = 'u2';
+  await t.api.signIn('x@y.z', 'pw');
+  assert.equal(t.api.pendingCount(), 0);
+  assert.deepEqual(t.api.profile(), {});
+  assert.deepEqual(t.api.state().plans, {});
+});
+
+test('올리는 사이 로그아웃하면 지운 것을 되살리지 않음', async () => {
+  let t;
+  t = setup((c) => { if (c.url.includes('rpc/rv_plan_merge')) t.store.clear(); return null; });
+  await t.api.signIn('a@b.c', 'pw');
+  await t.api.savePlan('gangnam', '1', { visited: true });
+  assert.deepEqual([...t.store.keys()], []);
+});

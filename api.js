@@ -13,6 +13,9 @@ export function createApi({ url, key, fetch, storage, now = () => new Date().toI
   const read = (k, d) => { try { return JSON.parse(storage.getItem(k)) ?? d; } catch { return d; } };
   const write = (k, v) => storage.setItem(k, JSON.stringify(v));
   let flushing = null;
+  const signedIn = () => !!read('rv.session', null);
+  /** 이 계정이 폰에 남기는 것 전부를 지움 (로그인·서버 사본·못 올린 변경·거절된 변경·내 정보) */
+  const wipe = () => ['rv.session', 'rv.cache', 'rv.outbox', 'rv.rejected', 'rv.profile', 'rv.uid'].forEach((k) => storage.removeItem(k));
 
   /** 응답이 실패면 status 를 단 오류를 던짐. 네트워크가 끊기면 fetch 가 던진 오류가 그대로 올라감(status 없음). */
   async function call(path, opt) {
@@ -28,6 +31,8 @@ export function createApi({ url, key, fetch, storage, now = () => new Date().toI
     const res = await call(`/auth/v1/${path}`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const j = await res.json();
     if (j.access_token) {
+      // 다른 계정이 들어오면 앞 계정이 남긴 것을 넘겨주지 않음. 같은 계정이 다시 들어오면 못 올린 변경을 그대로 둠
+      if (j.user?.id && j.user.id !== read('rv.uid', null)) { wipe(); write('rv.uid', j.user.id); }
       write('rv.session', { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.parse(now()) / 1000 + j.expires_in });
     }
     return !!j.access_token;
@@ -68,13 +73,16 @@ export function createApi({ url, key, fetch, storage, now = () => new Date().toI
   async function drain() {
     for (let box = read('rv.outbox', []); box.length; box = read('rv.outbox', [])) {
       const [head] = box;
+      let refused = null;
       try {
         await send(head);
-        write('rv.cache', applyOutbox(read('rv.cache', EMPTY), [head], true));
       } catch (e) {
         if (e.auth || !e.status || e.status === 401 || e.status >= 500) throw e;   // 끊김·로그인·서버 문제 → 두고 다음에 다시
-        write('rv.rejected', [...read('rv.rejected', []), { ...head, error: e.detail }].slice(-20));
+        refused = e;
       }
+      if (!signedIn()) return;                               // 올리는 사이 로그아웃함 → 지운 것을 되살리지 않음
+      if (refused) write('rv.rejected', [...read('rv.rejected', []), { ...head, error: refused.detail }].slice(-20));
+      else write('rv.cache', applyOutbox(read('rv.cache', EMPTY), [head], true));
       write('rv.outbox', read('rv.outbox', []).slice(1));   // 기다리는 동안 뒤에 더 쌓였을 수 있어 다시 읽음
     }
   }
@@ -92,11 +100,16 @@ export function createApi({ url, key, fetch, storage, now = () => new Date().toI
   }
 
   return {
-    signedIn: () => !!read('rv.session', null),
+    signedIn,
     signIn: (email, password) => auth('token?grant_type=password', { email, password }),
     /** @returns {Promise<boolean>} true = 바로 로그인됨, false = 메일 확인이 필요함 */
     signUp: (email, password) => auth('signup', { email, password }),
-    signOut: () => storage.removeItem('rv.session'),
+    /** 이 폰에 남긴 것을 먼저 다 지우고, 서버 쪽 로그인(새 토큰 받는 열쇠)도 끊음. 끊기는 못 해도 넘어감 */
+    async signOut() {
+      const s = read('rv.session', null);
+      wipe();
+      if (s) await call('/auth/v1/logout', { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${s.access_token}` } }).catch(() => {});
+    },
     /** @returns {object} 서버 사본 + 아직 못 올린 변경 */
     state: () => applyOutbox(read('rv.cache', EMPTY), read('rv.outbox', [])),
     flush,

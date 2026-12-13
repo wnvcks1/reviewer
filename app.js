@@ -436,7 +436,13 @@ const actions = {
     savePlan(el.dataset.key, patch);
   },
   selfdone: (el) => { if (confirm('제출한 걸로 표시할까?')) savePlan(el.dataset.key, { self_registered: true }); },
-  signout: () => { if (confirm('로그아웃할까?')) { api.signOut(); ui.sheet = null; render(); } },
+  signout: () => {
+    const n = api.pendingCount();
+    if (!confirm(n ? `아직 못 올린 변경 ${n}건이 지워짐. 로그아웃할까?` : '로그아웃할까?')) return;
+    api.signOut();
+    ui.sheet = null;
+    refresh();
+  },
   delmanual: (el) => {
     if (!confirm('지울까?')) return;
     api.removeManual(split(el.dataset.key)[1]).then(() => refresh(true));
