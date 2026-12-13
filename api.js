@@ -1,8 +1,11 @@
-// Supabase(로그인·읽기·쓰기)와 폰 저장 공간 사이의 창구.
+// Supabase(읽기·쓰기)와 폰 저장 공간 사이의 창구. 가입·로그인 없음.
+// 이 폰만 아는 무작위 열쇠를 요청 헤더(x-rv-key)에 실어 보내고, 서버는 PC가 승인한 열쇠에만 행을 보여 줌.
 // 고친 것은 먼저 폰에 쌓고(outbox), 서버가 받았다고 답한 것만 지움. 바꾼 칸만 올림.
 import { applyOutbox } from './lib.js';
 
 const EMPTY = { campaigns: [], plans: {}, submits: [], runs: [], at: null };
+const OWN = ['rv.key', 'rv.link', 'rv.cache', 'rv.outbox', 'rv.rejected', 'rv.profile'];   // 이 폰에 남기는 것 전부
+const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 /**
  * @param {{url:string,key:string,fetch:Function,storage:Storage,now?:()=>string,uuid?:()=>string}} deps
@@ -12,10 +15,9 @@ const EMPTY = { campaigns: [], plans: {}, submits: [], runs: [], at: null };
 export function createApi({ url, key, fetch, storage, now = () => new Date().toISOString(), uuid = () => crypto.randomUUID() }) {
   const read = (k, d) => { try { return JSON.parse(storage.getItem(k)) ?? d; } catch { return d; } };
   const write = (k, v) => storage.setItem(k, JSON.stringify(v));
+  const linked = () => read('rv.link', {}).status === 'ok';
+  const wipe = () => OWN.forEach((k) => storage.removeItem(k));
   let flushing = null;
-  const signedIn = () => !!read('rv.session', null);
-  /** 이 계정이 폰에 남기는 것 전부를 지움 (로그인·서버 사본·못 올린 변경·거절된 변경·내 정보) */
-  const wipe = () => ['rv.session', 'rv.cache', 'rv.outbox', 'rv.rejected', 'rv.profile', 'rv.uid'].forEach((k) => storage.removeItem(k));
 
   /** 응답이 실패면 status 를 단 오류를 던짐. 네트워크가 끊기면 fetch 가 던진 오류가 그대로 올라감(status 없음). */
   async function call(path, opt) {
@@ -27,37 +29,22 @@ export function createApi({ url, key, fetch, storage, now = () => new Date().toI
     throw e;
   }
 
-  async function auth(path, body) {
-    const res = await call(`/auth/v1/${path}`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await res.json();
-    if (j.access_token) {
-      // 다른 계정이 들어오면 앞 계정이 남긴 것을 넘겨주지 않음. 같은 계정이 다시 들어오면 못 올린 변경을 그대로 둠
-      if (j.user?.id && j.user.id !== read('rv.uid', null)) { wipe(); write('rv.uid', j.user.id); }
-      write('rv.session', { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.parse(now()) / 1000 + j.expires_in });
-    }
-    return !!j.access_token;
-  }
-
-  async function token() {
-    const s = read('rv.session', null);
-    if (s && s.expires_at - 60 > Date.parse(now()) / 1000) return s.access_token;
-    try {
-      if (!s) throw Object.assign(new Error('로그인 필요'), { status: 401 });
-      await auth('token?grant_type=refresh_token', { refresh_token: s.refresh_token });
-    } catch (e) {
-      if (!e.status || e.status >= 500) throw e;        // 끊김·서버 문제면 로그인은 그대로 둠
-      storage.removeItem('rv.session');
-      throw Object.assign(new Error('로그인 필요'), { auth: true });
-    }
-    return read('rv.session', null).access_token;
-  }
-
+  /** 열쇠는 헤더로만 보냄 — 주소나 본문에 싣지 않음(기록에 남지 않게) */
   async function rest(method, path, body, prefer) {
-    const headers = { apikey: key, Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' };
+    const headers = { apikey: key, 'Content-Type': 'application/json' };
+    const mine = read('rv.key', null);
+    if (mine) headers['x-rv-key'] = mine;
     if (prefer) headers.Prefer = prefer;
     const res = await call(`/rest/v1/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
     return text ? JSON.parse(text) : null;
+  }
+
+  /** PC가 이 폰을 승인해 뒀는지 서버에 물음. 승인이 사라졌으면(PC에서 끊음) 폰에 남긴 것을 다 지우고 멈춤 */
+  async function verify() {
+    if (await rest('POST', 'rpc/rv_role') === 'phone') { write('rv.link', { status: 'ok' }); return; }
+    if (linked()) wipe();
+    throw Object.assign(new Error('연결 필요'), { auth: true });
   }
 
   function send(o) {
@@ -77,10 +64,11 @@ export function createApi({ url, key, fetch, storage, now = () => new Date().toI
       try {
         await send(head);
       } catch (e) {
-        if (e.auth || !e.status || e.status === 401 || e.status >= 500) throw e;   // 끊김·로그인·서버 문제 → 두고 다음에 다시
+        if (!e.status || e.status >= 500) throw e;                     // 끊김·서버 문제 → 두고 다음에 다시
+        if (e.status === 401 || e.status === 403) await verify();      // 연결이 풀린 거면 여기서 멈춤. 살아 있으면 이 변경만 거절된 것
         refused = e;
       }
-      if (!signedIn()) return;                               // 올리는 사이 로그아웃함 → 지운 것을 되살리지 않음
+      if (!linked()) return;                                 // 올리는 사이 연결을 끊음 → 지운 것을 되살리지 않음
       if (refused) write('rv.rejected', [...read('rv.rejected', []), { ...head, error: refused.detail }].slice(-20));
       else write('rv.cache', applyOutbox(read('rv.cache', EMPTY), [head], true));
       write('rv.outbox', read('rv.outbox', []).slice(1));   // 기다리는 동안 뒤에 더 쌓였을 수 있어 다시 읽음
@@ -100,20 +88,32 @@ export function createApi({ url, key, fetch, storage, now = () => new Date().toI
   }
 
   return {
-    signedIn,
-    signIn: (email, password) => auth('token?grant_type=password', { email, password }),
-    /** @returns {Promise<boolean>} true = 바로 로그인됨, false = 메일 확인이 필요함 */
-    signUp: (email, password) => auth('signup', { email, password }),
-    /** 이 폰에 남긴 것을 먼저 다 지우고, 서버 쪽 로그인(새 토큰 받는 열쇠)도 끊음. 끊기는 못 해도 넘어감 */
-    async signOut() {
-      const s = read('rv.session', null);
+    linked,
+    /** @returns {{status:'none'|'pending'|'ok', code?:string, at?:string}} 연결 상태. pending = 번호를 받아 PC 승인을 기다리는 중 */
+    link: () => read('rv.link', { status: 'none' }),
+    /** 이 폰의 열쇠를 새로 만들고 연결 번호를 받음. 서버로는 열쇠의 해시만 감. @returns {Promise<string>} 번호 6자리 */
+    async requestLink() {
       wipe();
-      if (s) await call('/auth/v1/logout', { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${s.access_token}` } }).catch(() => {});
+      const mine = hex(crypto.getRandomValues(new Uint8Array(32)));
+      const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mine))));
+      const code = await rest('POST', 'rpc/rv_pair_request', { p_hash: hash });
+      write('rv.key', mine);
+      write('rv.link', { status: 'pending', code, at: now() });
+      return code;
+    },
+    /** @returns {Promise<boolean>} PC가 승인했는지 */
+    checkLink: () => verify().then(() => true, (e) => { if (e.auth) return false; throw e; }),
+    /** 이 폰에 남긴 것을 먼저 다 지우고, 서버에 있는 이 폰의 줄도 지움. 서버 쪽은 못 해도 넘어감(PC에서 끊을 수 있음) */
+    async unlink() {
+      const mine = read('rv.key', null);
+      wipe();
+      if (mine) await call('/rest/v1/rv_devices?approved=is.true', { method: 'DELETE', headers: { apikey: key, 'x-rv-key': mine } }).catch(() => {});
     },
     /** @returns {object} 서버 사본 + 아직 못 올린 변경 */
     state: () => applyOutbox(read('rv.cache', EMPTY), read('rv.outbox', [])),
     flush,
     async pull() {
+      await verify();          // 승인 안 된 열쇠는 오류 없이 0줄만 받으므로, 빈 결과로 사본을 덮기 전에 먼저 확인
       await flush();
       const [campaigns, plans, submits, runs] = await Promise.all([
         rest('GET', 'rv_campaigns?select=*'), rest('GET', 'rv_my_plans?select=site,cid,data'),

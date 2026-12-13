@@ -73,15 +73,29 @@ function shopText(info) {
 
 // ───────── 화면 ─────────
 
-function loginView() {
-  return `<form class="login" data-form="login">
-    <h1>체험단</h1>
-    <input type="email" name="email" placeholder="이메일" autocomplete="username" required>
-    <input type="password" name="password" placeholder="비밀번호" autocomplete="current-password" minlength="8" required>
+const LINK_MS = 10 * 60e3;     // 연결 번호가 살아 있는 시간 (서버도 10분)
+
+/** 아직 PC가 승인하지 않은 폰의 첫 화면. 번호를 받아 PC의 폰연결.bat 에 넣으면 끝 */
+function linkView() {
+  const l = api.link();
+  const fresh = l.status === 'pending' && Date.now() - Date.parse(l.at) < LINK_MS;
+  return `<div class="login"><h1>체험단</h1>
+    ${fresh ? `<div class="code">${esc(l.code.slice(0, 3))} ${esc(l.code.slice(3))}</div><p class="sub">PC에서 폰연결.bat → 이 번호</p>` : ''}
     <p class="err">${esc(ui.err)}</p>
-    <button class="btn dark" name="go" value="in" ${ui.busy ? 'disabled' : ''}>로그인</button>
-    <button class="btn" name="go" value="up" ${ui.busy ? 'disabled' : ''}>처음이면 가입</button>
-  </form>`;
+    <button class="btn ${fresh ? '' : 'dark'}" data-act="link" ${ui.busy ? 'disabled' : ''}>${fresh ? '번호 다시 받기' : '이 폰 연결하기'}</button></div>`;
+}
+
+/** 번호를 띄워 둔 동안 4초마다 승인됐는지 물어보고, 승인되면 바로 데이터를 받아 옴 */
+function waitLink() {
+  clearInterval(waitLink.timer);
+  waitLink.timer = setInterval(async () => {
+    const l = api.link();
+    if (l.status !== 'pending' || Date.now() - Date.parse(l.at) > LINK_MS) { clearInterval(waitLink.timer); render(); return; }
+    if (document.hidden || !(await api.checkLink().catch(() => false))) return;
+    clearInterval(waitLink.timer);
+    refresh();
+    sync();
+  }, 4000);
 }
 
 function campRow(it, side) {
@@ -336,7 +350,7 @@ function settingsSheet() {
       <label class="f">닉네임</label><input type="text" name="nick" value="${esc(p.nick || '')}"></section>
     ${bad ? `<p class="warn">서버가 받지 않은 변경 ${bad}건</p>` : ''}
     <div class="btns"><button class="btn dark">저장</button></div>
-    <div class="btns"><button type="button" class="btn danger" data-act="signout">로그아웃</button></div></form>`;
+    <div class="btns"><button type="button" class="btn danger" data-act="unlink">이 폰 연결 끊기</button></div></form>`;
 }
 
 function manualSheet(key) {
@@ -365,7 +379,7 @@ function manualSheet(key) {
 
 function render() {
   ui.dirty = false;
-  if (!api.signedIn()) { root.innerHTML = loginView(); return; }
+  if (!api.linked()) { root.innerHTML = linkView(); return; }
   const { page, key, tab } = route();
   const it = page === 'c' ? find(key) : null;
   const body = it ? detailView(it, tab) : page === 'cal' ? calView() : page === 'list' ? listView() : homeView();
@@ -436,10 +450,17 @@ const actions = {
     savePlan(el.dataset.key, patch);
   },
   selfdone: (el) => { if (confirm('제출한 걸로 표시할까?')) savePlan(el.dataset.key, { self_registered: true }); },
-  signout: () => {
+  link: async () => {
+    ui.busy = true; ui.err = ''; render();
+    try { await api.requestLink(); } catch (e) { ui.err = e.status ? '서버가 받지 않음' : '인터넷 연결 확인'; }
+    ui.busy = false;
+    render();
+    waitLink();
+  },
+  unlink: () => {
     const n = api.pendingCount();
-    if (!confirm(n ? `아직 못 올린 변경 ${n}건이 지워짐. 로그아웃할까?` : '로그아웃할까?')) return;
-    api.signOut();
+    if (!confirm(n ? `아직 못 올린 변경 ${n}건이 지워짐. 이 폰 연결을 끊을까?` : '이 폰 연결을 끊을까?')) return;
+    api.unlink();
     ui.sheet = null;
     refresh();
   },
@@ -453,18 +474,6 @@ const actions = {
 };
 
 const forms = {
-  async login(fd, form, submitter) {
-    ui.busy = true; ui.err = ''; render();
-    try {
-      const ok = await api[submitter?.value === 'up' ? 'signUp' : 'signIn'](fd.get('email'), fd.get('password'));
-      ui.err = ok ? '' : '메일함의 확인 링크를 누른 뒤 로그인';
-    } catch (e) {
-      ui.err = e.status ? '이메일이나 비밀번호가 맞지 않음' : '인터넷 연결 확인';
-    }
-    ui.busy = false;
-    refresh();
-    if (api.signedIn()) sync();
-  },
   profile(fd) {
     api.saveProfile({ name: fd.get('name').trim(), phone: fd.get('phone').trim(), nick: fd.get('nick').trim() });
     ui.sheet = null;
@@ -518,7 +527,7 @@ const forms = {
 /** 시험판(?demo): 가짜 캠페인으로 화면만 돌려 봄. 서버에 닿지 않고 이 폰에 아무것도 남기지 않음 */
 async function demoApi() {
   const { demoState } = await import('./demo.js');
-  const mem = new Map([['rv.session', JSON.stringify({ access_token: 'demo', refresh_token: 'demo', expires_at: 4102444800 })],
+  const mem = new Map([['rv.key', JSON.stringify('demo')], ['rv.link', JSON.stringify({ status: 'ok' })],
     ['rv.cache', JSON.stringify(demoState(today()))], ['rv.profile', JSON.stringify({ name: '홍길동', phone: '010-0000-0000', nick: '길동이' })]]);
   const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
   return createApi({ url: '', key: '', storage, fetch: async () => { throw new TypeError('demo'); } });
@@ -561,10 +570,10 @@ async function start() {
   });
   document.addEventListener('focusout', () => setTimeout(() => { if (ui.dirty && !typing()) render(); }, 0));
   window.addEventListener('hashchange', () => { ui.sheet = null; refresh(); scrollTo(0, 0); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && api.signedIn()) sync(); });
-  window.addEventListener('online', () => { if (api.signedIn()) sync(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && api.linked()) sync(); });
+  window.addEventListener('online', () => { if (api.linked()) sync(); });
   refresh();
-  if (api.signedIn()) sync();
+  if (api.linked()) sync(); else waitLink();
   if (!DEMO && 'serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker.register('sw.js');
 }
 
