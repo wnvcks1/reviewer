@@ -36,6 +36,7 @@ const find = (key) => items.find((i) => i.key === key);
 const siteName = (c) => (c.site === 'manual' ? c.raw?.site_name || '직접 추가' : SITE[c.site] || c.site);
 const safeUrl = (u) => (/^https:\/\//.test(u || '') ? u : '');
 const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+const METHOD = { sms: '문자', call: '전화', visit: '예약 없이 방문', none: '없음' };
 const kv = (k, v) => (v ? `<div class="kv"><dt>${k}</dt><dd>${esc(v)}</dd></div>` : '');
 const listCard = (title, arr) => (arr?.length ? `<section class="card"><h3>${title}</h3><ul class="plain">${arr.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : '');
 const rawBox = (title, text, open) => (text ? `<details ${open ? 'open' : ''}><summary>${title}</summary><pre>${esc(text)}</pre></details>` : '');
@@ -52,23 +53,6 @@ function firstTab(it) {
   if (L.needsCheck(it.c, it.plan) && L.ACTIVE.includes(it.stage) && it.c.fetch_state !== 'read_fail') return 'check';
   if (['need_reserve', 'sms_sent', 'need_receive'].includes(it.stage)) return 'reserve';
   return ['visited', 'submit_requested', 'submit_failed', 'done'].includes(it.stage) ? 'submit' : 'visit';
-}
-
-function hoursText(info) {
-  const h = info?.hours;
-  if (!h) return '';
-  const span = (s) => (s ? `${s[0]}~${s[1]}` : '');
-  const off = (h.closed_days || []).map((d) => L.DAY_KO[L.DAY_KEYS.indexOf(d)]).join('·');
-  return [h.weekday && `평일 ${span(h.weekday)}`, h.weekend && `주말 ${span(h.weekend)}`, off && `${off} 불가`,
-    h.min_days_ahead ? `${h.min_days_ahead}일 전 예약` : '', h.note].filter(Boolean).join('\n');
-}
-
-function shopText(info) {
-  const s = info?.shop;
-  if (!s) return '';
-  const off = (s.closed_days || []).map((d) => L.DAY_KO[L.DAY_KEYS.indexOf(d)]).join('·');
-  return [`${s.open}~${s.close}`, ...(s.breaks || []).map((b) => `브레이크 ${b[0]}~${b[1]}`), s.last_order && `마지막 주문 ${s.last_order}`,
-    off && `${off} 휴무`].filter(Boolean).join('\n');
 }
 
 // ───────── 화면 ─────────
@@ -193,9 +177,13 @@ function reserveView(it) {
   }
   const r = info?.reserve || {};
   const phone = r.phone || L.phonesIn(c.raw?.guide)[0] || '';
-  const head = `<section class="card"><h3>예약</h3>
-    <div class="inline"><div class="big">${esc(phone) || '번호 없음'}</div>${phone ? `<a class="btn small" href="tel:${phone.replace(/\D/g, '')}">전화</a>` : ''}</div>
-    <dl>${kv('조건', [r.note, c.raw?.reserve_note].filter(Boolean).join('\n'))}${kv('가능 시간', hoursText(info))}${kv('영업', shopText(info))}</dl></section>`;
+  const must = L.mustLines(info);
+  const opts = info?.menu_options || [];
+  const head = `${must.red.length + must.plain.length ? `<section class="card"><h3>필수사항</h3><ul class="plain">${must.red.map((x) => `<li class="red">${esc(x)}</li>`).join('')}${must.plain.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
+    <section class="card"><h3>예약${METHOD[r.method] ? ` - ${METHOD[r.method]}` : ''}</h3>
+    <div class="inline"><div class="big">${esc(phone) || '번호 없음'}</div>${phone ? `<button class="btn small" data-act="copy" data-text="${esc(phone)}">복사</button><a class="btn small" href="tel:${phone.replace(/\D/g, '')}">전화</a>` : ''}</div>
+    <dl>${kv('조건', [r.note, c.raw?.reserve_note].filter(Boolean).join('\n'))}${kv('예약 가능', L.availText(info))}</dl></section>
+    <section class="card"><h3>제공</h3><dl>${kv('내역', c.offer)}${kv('지원', info?.support)}${kv('메뉴', info?.menu)}${kv('고를 수 있는 것', opts.join('\n'))}</dl></section>`;
   if (plan.visit_at && stage !== 'need_reserve') {
     const next = { sms_sent: ['예약 확정', { confirmed: true }], confirmed: ['방문 완료', { visited: true }] }[stage];
     const again = { visit_at: null, sms_sent_at: null, confirmed: false, visited: false };
@@ -212,23 +200,25 @@ function reserveView(it) {
     return `<button class="${off ? 'off' : ''} ${d === p.date ? 'sel' : ''} ${d === today() ? 'today' : ''}" ${off ? 'disabled' : ''}
       data-act="pick" data-key="${k}" data-date="${d}">${Number(d.slice(8))}</button>`;
   };
-  const sl = p.date ? L.slots(info, p.date, today()).list : [];
+  const sl = p.date ? L.slots(info, p.date, today()).list.filter((s) => s.state === 'ok') : [];
   const tpl = r.template || L.DEFAULT_TEMPLATE;
+  const menuCard = tpl.includes('{메뉴}') && opts.length > 1 ? `<section class="card"><h3>메뉴</h3><div class="slots menu">${opts.map((o) => `<button class="${o === p.menu ? 'sel' : ''}"
+    data-act="menu" data-key="${k}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div></section>` : '';
   const prof = api.profile();
   const ready = !!(p.date && p.time);
-  const body = ready ? p.body ?? L.fillTemplate(tpl, { ...prof, date: p.date, time: p.time, people: p.people }) : '';
+  const body = ready ? p.body ?? L.fillTemplate(tpl, { ...prof, date: p.date, time: p.time, people: p.people, menu: p.menu ?? (opts.length === 1 ? opts[0] : '') }) : '';
   const miss = L.missingSlots(tpl, prof);
   const bySms = phone && r.method !== 'call' && r.method !== 'visit';
   return `${head}
     <section class="card">
       <div class="cal-head"><button class="icon" data-act="pmonth" data-key="${k}" data-d="-1" aria-label="이전 달">‹</button><b>${y}년 ${m}월</b>
         <button class="icon" data-act="pmonth" data-key="${k}" data-d="1" aria-label="다음 달">›</button></div>
-      <div class="cal">${L.DAY_KO.map((d) => `<div class="dow">${d}</div>`).join('')}${L.monthGrid(y, m).flat().map(cell).join('')}</div>
+      <div class="cal pickcal">${L.DAY_KO.map((d) => `<div class="dow">${d}</div>`).join('')}${L.monthGrid(y, m).flat().map(cell).join('')}</div>
     </section>
     ${p.date ? `<section class="card"><h3>${L.fmtDate(p.date)}</h3><div class="slots">${sl.map((s) => `<button class="${s.state} ${s.t === p.time ? 'sel' : ''}"
-      data-act="time" data-key="${k}" data-t="${s.t}">${s.t}</button>`).join('')}</div></section>
+      data-act="time" data-key="${k}" data-t="${s.t}">${s.t.endsWith(':30') ? `${Number(s.t.slice(0, 2))}시 반` : L.fmtTime(s.t)}</button>`).join('')}</div></section>
     <section class="card"><h3>인원</h3><div class="stepper"><button data-act="people" data-key="${k}" data-d="-1" aria-label="줄이기">−</button><b>${p.people}명</b>
-      <button data-act="people" data-key="${k}" data-d="1" aria-label="늘리기">+</button></div></section>` : ''}
+      <button data-act="people" data-key="${k}" data-d="1" aria-label="늘리기">+</button></div></section>${menuCard}` : ''}
     ${ready ? `<section class="card"><h3>${bySms ? '보낼 문자' : '예약 내용'}</h3>
       ${miss.length ? `<button class="banner amber" data-act="sheet" data-sheet="settings">설정에 ${miss.join('·')} 넣기 ›</button>` : ''}
       <textarea rows="${Math.min(12, body.split('\n').length + 1)}" data-body="${k}">${esc(body)}</textarea>
@@ -243,10 +233,10 @@ function visitView(it) {
   const done = plan.checks || {};
   const shoot = info?.shoot || [];
   return `<section class="card"><h3>제공</h3><dl>${kv('내역', c.offer)}${kv('지원', info?.support)}${kv('메뉴', info?.menu)}
-      ${kv('가능 시간', hoursText(info))}${kv('영업', shopText(info))}</dl></section>
+      ${kv('예약 가능', L.availText(info))}</dl></section>
     ${shoot.length ? `<section class="card"><h3>찍을 것</h3>${shoot.map((s) => `<label class="check"><input type="checkbox" data-check="${esc(key)}"
       value="${esc(s)}" ${done[s] ? 'checked' : ''}><span>${esc(s)}</span></label>`).join('')}</section>` : ''}
-    ${listCard('주의', info?.cautions)}${listCard('헷갈리는 곳', info?.doubts)}
+    ${listCard('주의', info?.cautions)}
     ${rawBox(c.source === 'manual' ? '메모' : '가이드 원문', c.raw?.guide, !info?.cautions)}${rawBox('주의사항 원문', c.raw?.cautions)}`;
 }
 
@@ -268,8 +258,7 @@ function placeView(it) {
   const a = it.c.raw?.address;
   return `<section class="card"><h3>주소</h3><div class="big" style="font-size:17px">${esc(a)}</div>
     <div class="btns"><a class="btn primary" href="${esc(L.mapHref(a))}" target="_blank" rel="noopener">네이버지도</a>
-    <button class="btn" data-act="copy" data-text="${esc(a)}">복사</button></div></section>
-    ${shopText(it.info) ? `<section class="card"><h3>영업</h3><dl>${kv('시간', shopText(it.info))}</dl></section>` : ''}`;
+    <button class="btn" data-act="copy" data-text="${esc(a)}">복사</button></div></section>`;
 }
 
 function submitView(it) {
@@ -288,35 +277,11 @@ function submitView(it) {
     <div class="btns">${done ? undo : `<button class="btn" data-act="selfdone" data-key="${k}">${auto ? '직접 등록했음' : '제출했음'}</button>`}</div>`;
 }
 
+/** PC 가 날짜를 못 믿겠다고 한 캠페인만 여기로 옴. 번호·양식·시간은 PC 가 정하고 폰에서 고치지 않음 */
 function checkView(it) {
-  const { c, info, key } = it;
-  const r = info?.reserve || {};
-  const h = info?.hours || {};
-  const s = info?.shop || {};
-  const days = (name, on = []) => `<div class="days">${L.DAY_KEYS.map((d, i) => `<label><input type="checkbox" name="${name}" value="${d}" ${on.includes(d) ? 'checked' : ''}><span>${L.DAY_KO[i]}</span></label>`).join('')}</div>`;
-  const time = (name, v) => `<input type="time" name="${name}" value="${esc(v || '')}" aria-label="${name}">`;
-  const opt = (v, label) => `<option value="${v}" ${(r.method || 'sms') === v ? 'selected' : ''}>${label}</option>`;
-  return `${listCard('확인할 것', c.check_reasons)}${listCard('헷갈리는 곳', info?.doubts)}
-    <form data-form="check" data-key="${esc(key)}">
-      <section class="card"><h3>예약</h3>
-        <label class="f">방법</label><select name="method">${opt('sms', '문자')}${opt('call', '전화')}${opt('visit', '예약 없이 방문')}${opt('none', '없음')}</select>
-        <label class="f">번호</label><input type="tel" name="phone" value="${esc(r.phone || '')}">
-        <label class="f">문자 양식</label><textarea name="template" rows="7">${esc(r.template || '')}</textarea>
-        <p class="sub">{성함} {전화번호} {닉네임} {날짜} {시간} {인원} · 숫자만: {월} {일} {시} {분}</p></section>
-      <section class="card"><h3>체험 가능 시간</h3>
-        <label class="f">평일</label><div class="two">${time('wd0', h.weekday?.[0])}${time('wd1', h.weekday?.[1])}</div>
-        <label class="f">주말</label><div class="two">${time('we0', h.weekend?.[0])}${time('we1', h.weekend?.[1])}</div>
-        <label class="f">안 되는 요일</label>${days('closed', h.closed_days)}
-        <label class="f">며칠 전까지 예약</label><input type="number" name="ahead" min="0" max="30" value="${h.min_days_ahead ?? ''}"></section>
-      <section class="card"><h3>가게 영업시간</h3>
-        <label class="f">열고 닫는 시각</label><div class="two">${time('open', s.open)}${time('close', s.close)}</div>
-        <label class="f">브레이크타임</label><div class="two">${time('b0', s.breaks?.[0]?.[0])}${time('b1', s.breaks?.[0]?.[1])}</div>
-        <label class="f">마지막 주문</label>${time('lo', s.last_order)}
-        <label class="f">휴무</label>${days('shopclosed', s.closed_days)}</section>
-      <section class="card"><h3>제공</h3><label class="f">지원</label><input type="text" name="support" value="${esc(info?.support || '')}">
-        <label class="f">메뉴</label><input type="text" name="menu" value="${esc(info?.menu || '')}"></section>
-      <div class="btns"><button class="btn dark">확인</button></div>
-    </form>
+  const { c, key } = it;
+  return `${listCard('확인할 것', c.check_reasons)}
+    <form data-form="check" data-key="${esc(key)}"><div class="btns"><button class="btn dark">확인</button></div></form>
     ${rawBox('가이드 원문', c.raw?.guide, true)}${rawBox('위치·예약 원문', [c.raw?.address, c.raw?.reserve_note].filter(Boolean).join('\n'), true)}`;
 }
 
@@ -335,7 +300,7 @@ function detailView(it, tab) {
       ${left !== null ? `<span class="chip ${left <= 3 ? 'red' : ''}">마감 ${L.ddayLabel(left)}</span>` : ''}</div>
     ${stage in STEP ? `<div class="steps">${[0, 1, 2, 3, 4].map((i) => `<i class="${i <= STEP[stage] ? 'on' : ''}"></i>`).join('')}</div>` : ''}
     ${readFail ? '<div class="banner red">PC가 이 캠페인을 못 읽음</div>' : ''}
-    ${L.needsCheck(c, plan) && cur !== 'check' && !readFail ? `<a class="banner amber" href="${href(c, 'check')}" data-replace style="text-decoration:none">정리본 확인 ›</a>` : ''}
+    ${L.needsCheck(c, plan) && cur !== 'check' && !readFail ? `<a class="banner amber" href="${href(c, 'check')}" data-replace style="text-decoration:none">확인할 것 ›</a>` : ''}
     <nav class="seg">${tabs.map(([t, label]) => `<a class="${t === cur ? 'on' : ''}" href="${href(c, t)}" data-replace>${label}</a>`).join('')}</nav>
     ${TABS[cur](it)}`;
 }
@@ -438,6 +403,7 @@ const actions = {
   pick: (el) => { Object.assign(pickOf(el), { date: el.dataset.date, time: null, body: null }); render(); },
   time: (el) => { Object.assign(pickOf(el), { time: el.dataset.t, body: null }); render(); },
   people: (el) => { const p = pickOf(el); Object.assign(p, { people: Math.min(8, Math.max(1, p.people + Number(el.dataset.d))), body: null }); render(); },
+  menu: (el) => { Object.assign(pickOf(el), { menu: el.dataset.v, body: null }); render(); },
   copy: (el) => copy(el.dataset.text),
   copybody: () => copy(document.querySelector('textarea[data-body]').value),
   booked: (el) => {
@@ -489,21 +455,9 @@ const forms = {
   },
   check(fd, form) {
     const it = find(form.dataset.key);
-    const old = it.info || {};
-    const span = (a, b) => (fd.get(a) && fd.get(b) && fd.get(a) < fd.get(b) ? [fd.get(a), fd.get(b)] : null);
-    const brk = span('b0', 'b1');
-    const edit = {
-      reserve: { note: null, ...old.reserve, method: fd.get('method'), phone: fd.get('phone').trim() || null, template: fd.get('template').trim() || null },
-      hours: { note: null, ...old.hours, weekday: span('wd0', 'wd1'), weekend: span('we0', 'we1'), closed_days: fd.getAll('closed'),
-        min_days_ahead: fd.get('ahead') === '' ? null : Number(fd.get('ahead')) },
-      shop: span('open', 'close') ? { ...old.shop, open: fd.get('open'), close: fd.get('close'), last_order: fd.get('lo') || null,
-        breaks: [...(brk ? [brk] : []), ...(old.shop?.breaks || []).slice(1)], closed_days: fd.getAll('shopclosed') } : null,
-      support: fd.get('support').trim() || null,
-      menu: fd.get('menu').trim() || null,
-    };
     delete ui.pick[it.key];
     history.replaceState(null, '', href(it.c, 'reserve'));
-    savePlan(it.key, { info_edit: edit, info_ok_hash: it.c.raw_hash ?? null });
+    savePlan(it.key, { info_ok_hash: it.c.raw_hash ?? null });
     scrollTo(0, 0);
     toast('확인함');
   },

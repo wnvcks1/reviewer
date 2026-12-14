@@ -5,20 +5,21 @@ import { ymd, toDate } from './lib.js';
 export function demoState(today) {
   const day = (n) => { const d = toDate(today); d.setDate(d.getDate() + n); return ymd(d); };
   const base = { source: 'collector', site: 'gangnam', channel: 'Blog', kind: 'visit', fetch_state: 'ok', check_reasons: [], url: 'https://example.com/' };
-  const write = { min_chars: 1000, min_photos: 15, video: true, map_link: true, kw_title: 1, kw_body: 3, extra: ['인스타에도 올리기'] };
+  const write = { min_chars: 1000, min_photos: 15, video: true, min_videos: 1, map_link: true, kw_title: 1, kw_body: 3, extra: ['인스타에도 올리기'] };
   const cautions = '1. 예약이 몰릴 수 있으니 선정 후 빠르게 예약해 주세요.\n2. 초과비용 본인 부담 / 대리 체험 불가\n3. 등록한 콘텐츠는 6개월 유지해 주세요.';
   const shop = { open: '11:00', close: '21:30', breaks: [['15:00', '17:00']], last_order: '20:30', closed_days: ['mon'] };
   const info = (reserve, hours) => ({ reserve, hours, shop, support: '1인 15,000원 · 2인 28,000원', menu: '전 메뉴',
     shoot: ['가게 간판·입구', '메뉴판', '음식 전체 사진', '동영상 1개 이상'], write,
-    cautions: ['예약 시간 지키기', '초과 금액은 본인 부담', '글은 6개월 동안 지우지 않기'], doubts: [] });
+    cautions: ['예약 시간 지키기', '초과 금액은 본인 부담', '글은 6개월 동안 지우지 않기'], menu_options: [],
+    must: { warn: ['1인 체험 불가 (2인부터)'], visit: ['대표 메뉴 1개 이상 주문'], upload: ['네이버 블로그', '네이버 클립'] } });
   const form = '* 솔밭고기집 *\n닉 네 임 : {닉네임}\n성 함 : {성함}\n전화번호 : {전화번호}\n예약일자 : {날짜}\n방문시간 : {시간}\n방문인원 : {인원}\n방문 매장명(지역) : 서촌점\n- 체험단 -';
   const campaigns = [
     { ...base, cid: 'd1', title: '[서울 마포] 달빛식당 합정점', offer: '전 메뉴 이용 체험권 (2인 기준)', site_status: 'selected', selected_at: `${day(-2)}T00:00:00Z`,
       dates: { announce: day(-2), review_end: day(19) }, raw_hash: 'a1',
       raw: { guide: '1. 사진을 다양하게 찍어 주세요.\n2. 동영상 포함 사진 15장 이상\n★체험 가능시간 : 평일 13시 ~ 20시 / 주말 11시 ~ 19시\n★ 1인 15,000원 지원 / 2인 28,0000원 지원\n*예약번호 : 010-0000-1234\n★예약시 체험단/달빛식당 합정점/성함/방문날짜,시간/인원수 말씀해주세요',
         keywords: '합정 맛집 합정역 생선구이 합정 회식', address: '서울 마포구 가상로 12 달빛식당 합정점', reserve_note: '최소 방문 2~3일 전 예약필수\n당일예약 불가 합니다.', cautions },
-      info: { ...info({ method: 'sms', phone: '010-0000-1234', template: '체험단/달빛식당 합정점/{성함}/{날짜} {시간}/{인원}', note: '2~3일 전 예약' },
-        { weekday: ['13:00', '20:00'], weekend: ['11:00', '19:00'], closed_days: [], min_days_ahead: 2, note: null }), doubts: ["2인 '28,0000원'은 28,000원의 오타로 보임"] } },
+      info: { ...info({ method: 'sms', phone: '010-0000-1234', template: '체험단/달빛식당 합정점/{성함}/{날짜} {시간}/{인원}/{메뉴}', note: '2~3일 전 예약' },
+        { weekday: ['13:00', '20:00'], weekend: ['11:00', '19:00'], closed_days: [], min_days_ahead: 2, note: null }), menu_options: ['고등어구이 정식', '삼치구이 정식'] } },
     { ...base, cid: 'd2', title: '[서울 종로] 솔밭고기집 서촌점', offer: '점심 삼겹살+김치찌개 체험권 (2인 기준)', site_status: 'selected', selected_at: `${day(-5)}T00:00:00Z`,
       dates: { announce: day(-5), review_end: day(2) }, raw_hash: 'b1',
       raw: { guide: `★ 금토 체험불가\n☆ 점심메뉴 체험권으로 저녁에는 체험이 불가합니다\n*예약번호 : 010-0000-5678 (아래 양식으로 문자 보내주세요)\n${form.replace(/\{[^}]*\}/g, '')}`,

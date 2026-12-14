@@ -102,10 +102,12 @@ dl{margin:0}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--sub);margin:10px 2px 0}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 .slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.slots button{min-height:42px;border-radius:11px;border:1px solid var(--sky-line);background:#fff;font-weight:700;font-size:14px}
-.slots button.off{background:#f0f2f5;border-color:#f0f2f5;color:#b9c2cb;pointer-events:none;font-weight:500}
-.slots button.break{background:repeating-linear-gradient(135deg,#fff,#fff 6px,var(--amber-soft) 6px,var(--amber-soft) 12px);border-color:#ecd28c;color:var(--amber)}
-.slots button.sel{background:var(--ink);border-color:var(--ink);color:#fff}
+.slots button{white-space:nowrap;min-height:42px;border-radius:11px;border:1px solid var(--sky-line);background:#fff;font-weight:700;font-size:14px}
+.slots button.sel{background:#fff;border:2px solid var(--blue);color:var(--blue)}
+.slots.menu{grid-template-columns:1fr}.slots.menu button{padding:8px 12px;text-align:left;white-space:normal}
+.pickcal button{color:var(--blue)}
+.pickcal button.sel{background:#fff;color:var(--blue);border:2px solid var(--blue)}
+.pickcal button.today:not(.sel){border-color:transparent}
 .stepper{display:flex;align-items:center;gap:14px}
 .stepper button{width:42px;height:42px;border-radius:12px;border:1px solid var(--sky-line);background:#fff;font-size:20px;font-weight:700}
 .stepper b{font-size:18px;min-width:44px;text-align:center}
@@ -125,6 +127,7 @@ label.f{display:block;font-size:12.5px;color:var(--sub);font-weight:700;margin:1
 .check input:checked+span{color:var(--mute);text-decoration:line-through}
 ul.plain{margin:0;padding-left:18px}
 ul.plain li{margin:5px 0;font-size:14.5px}
+ul.plain li.red{color:var(--red);font-weight:700}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:10px 0;padding:0 14px}
 details summary{padding:12px 0;font-weight:700;font-size:14px;color:var(--sub);cursor:pointer}
 details pre{white-space:pre-wrap;word-break:break-word;font:inherit;font-size:13.5px;margin:0 0 14px;color:#3b4a59}

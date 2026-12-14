@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   stageOf, tally, slots, dayOff, fillTemplate, missingSlots, smsHref, mapHref, dday, ddayLabel, fmtDate, fmtTime,
-  effectiveInfo, needsCheck, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
+  effectiveInfo, needsCheck, availText, mustLines, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
 } from './lib.js';
 
 const TODAY = '2026-12-13';
@@ -59,17 +59,17 @@ test('시간 버튼: 평일·주말·브레이크타임·마지막 주문', () =
   const wed = slots(INFO, '2026-12-16', TODAY);
   assert.equal(wed.off, null);
   assert.equal(wed.list[0].t, '13:00');
-  assert.equal(wed.list.at(-1).t, '19:30');
+  assert.equal(wed.list.at(-1).t, '20:00');                    // 공고가 준 시간은 끝 시각까지
   const state = (r, t) => r.list.find((x) => x.t === t).state;
   assert.equal(state(wed, '13:00'), 'ok');
   assert.equal(state(wed, '15:00'), 'break');
   assert.equal(state(wed, '16:30'), 'break');
   assert.equal(state(wed, '17:00'), 'ok');
   assert.equal(state(wed, '19:00'), 'ok');
-  assert.equal(state(wed, '19:30'), 'off');                     // 마지막 주문 시각 이후
+  assert.equal(state(wed, '19:30'), 'ok');                      // 공고의 체험 시간이 영업시간(마지막 주문)보다 우선
   const sat = slots(INFO, '2026-12-19', TODAY);
   assert.equal(sat.list[0].t, '11:00');
-  assert.equal(sat.list.at(-1).t, '18:30');
+  assert.equal(sat.list.at(-1).t, '19:00');
 });
 
 test('시간 버튼: 불가 요일·휴무·최소 일수·지난 날·마감 뒤', () => {
@@ -93,6 +93,11 @@ test('시간 버튼: 정리본이 없거나 주말 시간이 없을 때', () => 
   assert.ok(none.list.every((x) => x.state === 'ok'));
   const onlyWeekday = { hours: { weekday: ['13:00', '15:00'], weekend: null, closed_days: [] }, shop: INFO.shop };
   assert.equal(slots(onlyWeekday, '2026-12-19', TODAY).list[0].t, '11:00');   // 주말은 영업시간 기준
+  assert.equal(slots(onlyWeekday, '2026-12-19', TODAY).list.at(-1).t, '19:00');   // 영업시간 기준이면 마지막 주문 전까지
+  const bar = { hours: null, shop: { open: '18:00', close: '02:00', breaks: [], last_order: null, closed_days: ['sun'] } };
+  const night = slots(bar, '2026-12-16', TODAY).list;                         // 자정을 넘겨 닫는 가게
+  assert.deepEqual([night[0].t, night.at(-1).t], ['18:00', '23:30']);
+  assert.ok(dayOff(bar, '2026-12-20', TODAY));                                // 공고에 말이 없어도 가게 휴무일은 안 됨
 });
 
 test('양식 채우기: 한 줄형·여러 줄형', () => {
@@ -107,6 +112,14 @@ test('양식 채우기: 한 줄형·여러 줄형', () => {
   assert.equal(fillTemplate(parts, { ...v, date: '2026-12-05', time: '19:00' }), '성함: 홍길동|방문날짜: 12월 5일|방문시간: 19시 00분|인원: 2명');
   assert.equal(fillTemplate(parts, {}), '성함: |방문날짜: 월 일|방문시간: 시 분|인원: ');
   assert.deepEqual(missingSlots(INFO.reserve.template, { name: '' }), ['성함']);
+});
+
+test('예약 가능한 때 요약', () => {
+  assert.equal(availText(INFO), '평일 13:00~20:00\n주말 11:00~19:00\n월·금 불가\n브레이크 15:00~17:00 제외\n2일 전까지 예약');
+  const same = { hours: { weekday: ['19:00', '23:00'], weekend: ['19:00', '23:00'], closed_days: [], min_days_ahead: 0, closed_dates: ['2026-12-19', '2026-12-24'], note: '메모' }, shop: null };
+  assert.equal(availText(same), '매일 19:00~23:00\n12월 19일(토)·12월 24일(목) 불가\n메모');
+  assert.equal(availText({ hours: null, shop: INFO.shop }), '매일 11:00~19:30\n월 불가\n브레이크 15:00~17:00 제외');
+  assert.equal(availText(null), '시간 안내 없음 (11:00~21:00로 표시)');
 });
 
 test('문자·지도 주소', () => {
@@ -129,19 +142,30 @@ test('날짜 표시', () => {
   assert.equal(monthGrid(2026, 12).flat().filter(Boolean).length, 31);
 });
 
-test('정리본: 확인 전에는 확인 필요, 원문이 바뀌면 예전 수정은 버림', () => {
+test('정리본: PC 가 만든 그대로 쓰고, 날짜가 의심스러울 때만 확인 필요', () => {
   const c = camp({ info: INFO });
-  assert.equal(needsCheck(c, {}), true);
+  assert.equal(needsCheck(c, {}), false);                                               // 정리본은 확인받지 않음
   const plan = { info_ok_hash: 'h1', info_edit: { reserve: { ...INFO.reserve, phone: '010-0000-0000' } } };
-  assert.equal(needsCheck(c, plan), false);
-  assert.equal(effectiveInfo(c, plan).reserve.phone, '010-0000-0000');
-  const changed = camp({ info: INFO, raw_hash: 'h2' });
-  assert.equal(needsCheck(changed, plan), true);
-  assert.equal(effectiveInfo(changed, plan).reserve.phone, '010-5123-0210');
+  assert.equal(effectiveInfo(c, plan).reserve.phone, '010-5123-0210');                  // 예전에 손으로 고친 값은 안 씀
+  assert.equal(effectiveInfo(camp({ info: null }), plan), null);
   assert.equal(needsCheck(camp({ info: null }), {}), false);
   assert.equal(needsCheck(camp({ info: null, fetch_state: 'check' }), {}), true);       // 날짜가 의심스러움
   assert.equal(needsCheck(camp({ info: null, fetch_state: 'check' }), plan), false);    // 내가 확인함
   assert.equal(needsCheck(camp({ info: INFO, fetch_state: 'read_fail' }), plan), true);
+});
+
+test('필수사항: 제한은 빨강으로 따로, 글 쓰는 법은 안 넣음', () => {
+  const info = { must: { warn: ['1인 체험 불가'], visit: ['칵테일 1잔 이상 주문'], upload: ['네이버 블로그', '네이버 클립'] },
+    write: { min_chars: 1000, min_photos: 15, video: true, min_videos: 2, kw_title: 1, kw_body: 3, extra: ['제목에 키워드'] } };
+  assert.deepEqual(mustLines(info), { red: ['1인 체험 불가'], plain: ['칵테일 1잔 이상 주문', '올릴 곳: 네이버 블로그 · 네이버 클립', '사진 15장 이상 · 동영상 2개 이상'] });
+  assert.deepEqual(mustLines({ write: { min_photos: null, video: true } }), { red: [], plain: ['동영상'] });   // 예전 정리본
+  assert.deepEqual(mustLines(null), { red: [], plain: [] });
+});
+
+test('문자 양식: 메뉴 칸', () => {
+  const v = { name: '홍길동', date: '2026-12-05', time: '19:00', people: 2 };
+  assert.equal(fillTemplate('{성함}/{메뉴}/{인원}', { ...v, menu: 'A코스' }), '홍길동/A코스/2명');
+  assert.equal(fillTemplate('{성함}/{메뉴}', v), '홍길동/');
 });
 
 test('폰에 쌓인 변경을 서버 사본 위에 얹기', () => {
@@ -166,7 +190,7 @@ test('폰에 쌓인 변경을 서버 사본 위에 얹기', () => {
 
 test('오늘 할 일과 달력', () => {
   const st = { runs: [], submits: [{ id: 1, site: 'gangnam', cid: '3', status: 'failed' }],
-    campaigns: [camp({ info: INFO }), camp({ cid: '2', dates: { review_end: '2026-12-15' } }), camp({ cid: '3' }),
+    campaigns: [camp({ info: INFO, fetch_state: 'check' }), camp({ cid: '2', dates: { review_end: '2026-12-15' } }), camp({ cid: '3' }),   // 1번은 날짜가 의심스러움
       camp({ cid: '4', site_status: 'applied', selected_at: null, dates: { announce: '2026-12-20' } })],
     plans: { 'gangnam/2': { sms_sent_at: 'x', confirmed: true, visit_at: '2026-12-14T13:00' } } };
   const items = itemsOf(st);

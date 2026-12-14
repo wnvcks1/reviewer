@@ -6,7 +6,7 @@ export const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
 export const DEFAULT_TEMPLATE = '체험단 예약 / {성함} / {날짜} {시간} / {인원}';
 const SLOT_KEYS = { '{닉네임}': 'nick', '{성함}': 'name', '{전화번호}': 'phone', '{날짜}': 'date', '{시간}': 'time', '{인원}': 'people',
-  '{월}': 'month', '{일}': 'day', '{시}': 'hour', '{분}': 'minute' };
+  '{월}': 'month', '{일}': 'day', '{시}': 'hour', '{분}': 'minute', '{메뉴}': 'menu' };
 
 /** @param {{site:string,cid:string}} c @returns {string} 캠페인 열쇠 */
 export const keyOf = (c) => `${c.site}/${c.cid}`;
@@ -101,18 +101,28 @@ export function tally(items) {
 }
 
 /**
- * 정리본에 내 수정을 얹은 것. 원문이 바뀐 뒤에는 예전 수정을 쓰지 않음.
- * @param {object} c @param {object} [plan] @returns {object|null}
+ * 화면에 쓸 정리본. PC 가 만든 것 그대로 — 번호·양식·시간을 폰에서 고치지 않음(예전에 고친 값 info_edit 은 안 씀).
+ * @param {object} c @returns {object|null}
  */
-export function effectiveInfo(c, plan = {}) {
-  const mine = (plan.info_ok_hash ?? null) === (c.raw_hash ?? null) ? plan.info_edit : null;
-  return c.info || mine ? { ...(c.info || {}), ...(mine || {}) } : null;
+export function effectiveInfo(c) {
+  return c.info || null;
 }
 
-/** @param {object} c @param {object} [plan] @returns {boolean} 내가 아직 확인 안 한 정리본·날짜가 있는지 */
+/**
+ * 예약 화면 맨 위 '필수사항'. 글 쓰는 법(키워드·글자 수)은 글 탭에만 둠.
+ * @param {object|null} info 정리본 @returns {{red:string[], plain:string[]}} red = 빨간 글씨로 보일 제한
+ */
+export function mustLines(info) {
+  const m = info?.must || {};
+  const w = info?.write || {};
+  const media = [w.min_photos && `사진 ${w.min_photos}장 이상`, w.min_videos ? `동영상 ${w.min_videos}개 이상` : w.video && '동영상'].filter(Boolean).join(' · ');
+  return { red: m.warn || [], plain: [...(m.visit || []), (m.upload || []).length && `올릴 곳: ${m.upload.join(' · ')}`, media].filter(Boolean) };
+}
+
+/** @param {object} c @param {object} [plan] @returns {boolean} PC 가 날짜를 못 믿겠다고 한 것을 내가 아직 안 봤는지 (정리본 자체는 확인받지 않음) */
 export function needsCheck(c, plan = {}) {
   if (c.fetch_state === 'read_fail') return true;
-  return (!!c.info || c.fetch_state === 'check') && (plan.info_ok_hash ?? null) !== (c.raw_hash ?? null);
+  return c.fetch_state === 'check' && (plan.info_ok_hash ?? null) !== (c.raw_hash ?? null);
 }
 
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -137,27 +147,57 @@ export function dayOff(info, dateStr, todayStr, lastStr) {
 }
 
 /**
- * 30분 단위 시간 버튼.
+ * 그날 종류(평일·주말)의 예약 시간대. 공고가 준 체험 시간이 있으면 그것(영업시간보다 우선), 없으면 가게 영업시간.
+ * @param {object|null} info 정리본 @param {boolean} weekend
+ * @returns {{span:string[], own:boolean, known:boolean}} own = 공고가 준 시간, known = 공고나 영업시간 중 하나는 앎
+ */
+function spanOf(info, weekend) {
+  const own = (weekend ? info?.hours?.weekend : info?.hours?.weekday) || null;
+  const s = info?.shop;
+  return { span: own || (s ? [s.open, s.last_order || s.close] : ['11:00', '21:00']), own: !!own, known: !!(own || s) };
+}
+
+/**
+ * 30분 단위 시간 버튼. 공고의 체험 시간은 끝 시각까지, 영업시간 기준이면 마지막 주문 전까지. 브레이크타임은 뺌.
  * @param {object|null} info 정리본(hours = 체험 가능 시간, shop = 영업시간)
  * @param {string} dateStr @param {string} todayStr
  * @returns {{off:string|null, list:{t:string,state:'ok'|'off'|'break'}[]}} off = 그날 전체가 안 되는 이유
  */
 export function slots(info, dateStr, todayStr) {
-  const h = info?.hours || {};
-  const shop = info?.shop || null;
   const dow = toDate(dateStr).getDay();
-  const lastOrder = shop && (shop.last_order || shop.close);
-  const span = (dow === 0 || dow === 6 ? h.weekend : h.weekday) || (shop ? [shop.open, shop.close] : ['11:00', '21:00']);
+  const { span, own } = spanOf(info, dow === 0 || dow === 6);
   const off = dayOff(info, dateStr, todayStr);
+  const start = toMin(span[0]);
+  const end = toMin(span[1]);
+  const last = end <= start ? 24 * 60 - 30 : own ? end : end - 30;   // 자정을 넘겨 닫으면 그날 23:30 까지
   const list = [];
-  for (let m = toMin(span[0]); m < toMin(span[1]); m += 30) {
+  for (let m = start; m <= last; m += 30) {
     const t = fromMin(m);
-    let state = 'ok';
-    if (off || (shop && (t < shop.open || t >= lastOrder))) state = 'off';
-    else if ((shop?.breaks || []).some(([a, b]) => t >= a && t < b)) state = 'break';
-    list.push({ t, state });
+    list.push({ t, state: off ? 'off' : (info?.shop?.breaks || []).some(([a, b]) => t >= a && t < b) ? 'break' : 'ok' });
   }
   return { off, list };
+}
+
+/**
+ * 예약할 수 있는 때를 글로. 화면에는 이것만 보여 줌(영업시간을 따로 보여 주지 않음).
+ * @param {object|null} info 정리본 @returns {string} 줄바꿈으로 나눈 글
+ */
+export function availText(info) {
+  const h = info?.hours || {};
+  const s = info?.shop || {};
+  const wd = spanOf(info, false);
+  const we = spanOf(info, true);
+  const text = (x) => `${x.span[0]}~${x.span[1]}`;
+  const order = [...DAY_KEYS.slice(1), DAY_KEYS[0]];   // 월요일부터
+  const days = order.filter((d) => (h.closed_days || []).includes(d) || (s.closed_days || []).includes(d)).map((d) => DAY_KO[DAY_KEYS.indexOf(d)]);
+  return [
+    !wd.known && !we.known ? '시간 안내 없음 (11:00~21:00로 표시)' : text(wd) === text(we) ? `매일 ${text(wd)}` : `평일 ${text(wd)}\n주말 ${text(we)}`,
+    days.length && `${days.join('·')} 불가`,
+    ...(s.breaks || []).map((b) => `브레이크 ${b[0]}~${b[1]} 제외`),
+    h.min_days_ahead ? `${h.min_days_ahead}일 전까지 예약` : '',
+    (h.closed_dates || []).length && `${h.closed_dates.map(fmtDate).join('·')} 불가`,
+    h.note,
+  ].filter(Boolean).join('\n');
 }
 
 /**
@@ -243,7 +283,7 @@ export function todos(items, todayStr) {
     if (left !== null && left <= 3 && stage !== 'submit_requested') add('due', left <= 1 ? 'red' : 'yellow', `마감 ${ddayLabel(left)}`, 'submit');
     const visit = plan.visit_at && !plan.visited ? dday(plan.visit_at, todayStr) : null;
     if (visit === 0 || visit === 1) add('visit', 'blue', `${visit ? '내일' : '오늘'} 방문 ${fmtTime(plan.visit_at.slice(11, 16))}`, 'visit');
-    if (needsCheck(c, plan) && c.fetch_state !== 'read_fail') add('check', 'yellow', '정리본 확인', 'check');
+    if (needsCheck(c, plan) && c.fetch_state !== 'read_fail') add('check', 'yellow', '확인할 것', 'check');
     if (stage === 'need_reserve') add('reserve', 'yellow', '예약 잡기', 'reserve');
     if (stage === 'visited') add('write', 'blue', '글 쓰고 제출', 'submit');
   }
