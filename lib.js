@@ -5,7 +5,8 @@ export const ACTIVE = ['need_reserve', 'sms_sent', 'confirmed', 'visited', 'need
 export const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
 export const DEFAULT_TEMPLATE = '체험단 예약 / {성함} / {날짜} {시간} / {인원}';
-const SLOT_KEYS = { '{닉네임}': 'nick', '{성함}': 'name', '{전화번호}': 'phone', '{날짜}': 'date', '{시간}': 'time', '{인원}': 'people' };
+const SLOT_KEYS = { '{닉네임}': 'nick', '{성함}': 'name', '{전화번호}': 'phone', '{날짜}': 'date', '{시간}': 'time', '{인원}': 'people',
+  '{월}': 'month', '{일}': 'day', '{시}': 'hour', '{분}': 'minute' };
 
 /** @param {{site:string,cid:string}} c @returns {string} 캠페인 열쇠 */
 export const keyOf = (c) => `${c.site}/${c.cid}`;
@@ -161,12 +162,14 @@ export function slots(info, dateStr, todayStr) {
 
 /**
  * 예약 양식의 빈칸을 채움. 줄바꿈과 나머지 글자는 그대로 둠.
- * @param {string} tpl {닉네임} {성함} {전화번호} {날짜} {시간} {인원} 이 든 양식
+ * @param {string} tpl {닉네임} {성함} {전화번호} {날짜} {시간} {인원} 이 든 양식. {월} {일} {시} {분} 은 숫자만 채움
  * @param {{name?:string,phone?:string,nick?:string,date:string,time:string,people:number}} v
  * @returns {string}
  */
 export function fillTemplate(tpl, v) {
-  const text = { ...v, date: v.date && fmtDate(v.date), time: v.time && fmtTime(v.time), people: v.people && `${v.people}명` };
+  const text = { ...v, date: v.date && fmtDate(v.date), time: v.time && fmtTime(v.time), people: v.people && `${v.people}명`,
+    month: v.date && String(Number(v.date.slice(5, 7))), day: v.date && String(Number(v.date.slice(8, 10))),
+    hour: v.time && String(Number(v.time.slice(0, 2))), minute: v.time && v.time.slice(3, 5) };
   return tpl.replace(/\{[^{}]*\}/g, (m) => (m in SLOT_KEYS ? text[SLOT_KEYS[m]] || '' : m));
 }
 

@@ -103,6 +103,9 @@ test('양식 채우기: 한 줄형·여러 줄형', () => {
   assert.equal(out.split('\n').length, 9);
   assert.ok(out.includes('닉 네 임 : 길동이\n성 함 : 홍길동\n전화번호 : 010-1234-5678\n예약일자 : 12월 20일(일)\n방문시간 : 12시\n방문인원 : 2명'));
   assert.deepEqual(missingSlots(multi, { name: '홍길동' }), ['닉네임', '전화번호']);
+  const parts = '성함: {성함}|방문날짜: {월}월 {일}일|방문시간: {시}시 {분}분|인원: {인원}';   // 숫자만 채우는 양식
+  assert.equal(fillTemplate(parts, { ...v, date: '2026-12-05', time: '19:00' }), '성함: 홍길동|방문날짜: 12월 5일|방문시간: 19시 00분|인원: 2명');
+  assert.equal(fillTemplate(parts, {}), '성함: |방문날짜: 월 일|방문시간: 시 분|인원: ');
   assert.deepEqual(missingSlots(INFO.reserve.template, { name: '' }), ['성함']);
 });
 

@@ -302,7 +302,7 @@ function checkView(it) {
         <label class="f">방법</label><select name="method">${opt('sms', '문자')}${opt('call', '전화')}${opt('visit', '예약 없이 방문')}${opt('none', '없음')}</select>
         <label class="f">번호</label><input type="tel" name="phone" value="${esc(r.phone || '')}">
         <label class="f">문자 양식</label><textarea name="template" rows="7">${esc(r.template || '')}</textarea>
-        <p class="sub">{성함} {전화번호} {닉네임} {날짜} {시간} {인원}</p></section>
+        <p class="sub">{성함} {전화번호} {닉네임} {날짜} {시간} {인원} · 숫자만: {월} {일} {시} {분}</p></section>
       <section class="card"><h3>체험 가능 시간</h3>
         <label class="f">평일</label><div class="two">${time('wd0', h.weekday?.[0])}${time('wd1', h.weekday?.[1])}</div>
         <label class="f">주말</label><div class="two">${time('we0', h.weekend?.[0])}${time('we1', h.weekend?.[1])}</div>
