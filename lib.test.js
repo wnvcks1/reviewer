@@ -80,6 +80,10 @@ test('시간 버튼: 불가 요일·휴무·최소 일수·지난 날·마감 �
   assert.ok(dayOff(INFO, '2026-12-12', TODAY));
   assert.ok(dayOff(INFO, '2027-01-02', TODAY, '2027-01-01'));
   assert.equal(dayOff(INFO, '2026-12-31', TODAY, '2027-01-01'), null);
+  const dated = { hours: { ...INFO.hours, closed_dates: ['2026-12-24'] }, shop: INFO.shop };   // 가게가 콕 집어 안 된다고 한 날
+  assert.ok(dayOff(dated, '2026-12-24', TODAY));
+  assert.equal(dayOff(dated, '2026-12-23', TODAY), null);
+  assert.ok(slots(dated, '2026-12-24', TODAY).list.every((x) => x.state === 'off'));
   assert.ok(slots(INFO, '2026-12-18', TODAY).list.every((x) => x.state === 'off'));
 });
 

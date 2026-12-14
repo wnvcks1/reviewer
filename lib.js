@@ -130,6 +130,7 @@ export function dayOff(info, dateStr, todayStr, lastStr) {
   if (lastStr && dateStr > lastStr) return '리뷰 마감 뒤';
   if (ahead < (h.min_days_ahead ?? 0)) return `${h.min_days_ahead}일 전 예약`;
   if ((h.closed_days || []).includes(day)) return '체험 불가 요일';
+  if ((h.closed_dates || []).includes(dateStr)) return '체험 불가 날짜';
   if ((info?.shop?.closed_days || []).includes(day)) return '휴무';
   return null;
 }
