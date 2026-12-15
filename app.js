@@ -104,7 +104,7 @@ function eventRow(e) {
 }
 
 function homeView() {
-  const t = L.tally(items);
+  const t = L.tally(items, today());
   const alert = L.syncAlert(st.runs, nowIso());
   const list = L.todos(items, today());
   const up = upcoming().slice(0, 6);
@@ -114,10 +114,8 @@ function homeView() {
       <button class="icon" data-act="sheet" data-sheet="settings" aria-label="설정">⚙</button></header>
     ${alert.level === 'login' ? '<div class="banner red">PC에서 강남맛집 로그인 필요</div>' : ''}
     ${alert.level === 'red' ? '<div class="banner red">PC 수집 실패</div>' : ''}
-    <section class="card count ${t.level}">
-      <div><small>진행 중</small><b>${t.active}<span>건</span></b><small class="cap">${t.active > 3 ? '최대 3건 넘음' : '최대 3건까지'}</small></div>
-      <div class="right"><small>발표 대기</small><b>${t.waiting}<span>건</span></b></div>
-    </section>
+    <section class="card count">${[['발표대기', t.waiting], ['선정', t.selected], ['예약완료', t.booked], ['등록완료', t.done]]
+      .map(([name, n]) => `<div><small>${name}</small><b>${n}</b></div>`).join('')}</section>
     <p class="sync ${alert.level}">${alert.at ? `수집 ${stamp(alert.at)}` : '수집 기록 없음'}${waitingUp ? ` · 올리는 중 ${waitingUp}` : ''}</p>
     ${legend(Object.keys(EVENT))}
     <h2>오늘 할 일</h2>
@@ -341,7 +339,6 @@ function manualSheet(key) {
       <label class="f">예약 번호</label><input type="tel" name="phone" value="${v(c?.info?.reserve?.phone)}">
       <label class="f">키워드</label><input type="text" name="keywords" value="${v(c?.raw?.keywords)}">
       <label class="f">메모</label><textarea name="memo" rows="4">${v(c?.raw?.guide)}</textarea>
-      <label class="check"><input type="checkbox" name="needs_review" ${c?.raw?.needs_review === false ? '' : 'checked'}><b style="font-weight:600">블로그 후기 필요 · 3건에 셈</b></label>
     </section>
     <div class="btns"><button class="btn dark">저장</button></div>
     ${c ? `<div class="btns"><button type="button" class="btn danger" data-act="delmanual" data-key="${esc(key)}">삭제</button></div>` : ''}</form>`;
@@ -480,7 +477,7 @@ const forms = {
       cid: old?.cid, title: fd.get('title').trim(), offer: text('offer'), kind: fd.get('kind'), site_status: status,
       selected_at: status === 'applied' ? null : old?.selected_at || (status === 'selected' ? nowIso() : null),
       dates: { announce: text('announce'), review_end: text('review_end') },
-      raw: { site_name: text('site_name'), address: text('address'), keywords: text('keywords'), guide: text('memo'), needs_review: fd.has('needs_review') },
+      raw: { site_name: text('site_name'), address: text('address'), keywords: text('keywords'), guide: text('memo') },
       info: text('phone') ? { reserve: { method: 'sms', phone: text('phone'), template: null, note: null } } : null,
     });
     ui.sheet = null;

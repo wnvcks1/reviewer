@@ -1,6 +1,6 @@
 // 계산만 하는 함수 모음. 화면도 저장소도 모름 (node --test 로 검사).
 
-/** 진행 중으로 세는 단계 (동시 3건 규칙) */
+/** 진행 중 단계: 선정부터 제출 완료 직전까지 */
 export const ACTIVE = ['need_reserve', 'sms_sent', 'confirmed', 'visited', 'need_receive', 'submit_requested', 'submit_failed'];
 export const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
@@ -88,15 +88,19 @@ export function stageLabel(stage, kind) {
 }
 
 /**
- * 진행 중·발표 대기 건수와 경고 수준.
- * @param {{stage:string,c:object}[]} items
- * @returns {{active:number,waiting:number,level:'ok'|'red'}} 진행 중이 3건을 넘으면 red
+ * 홈 위 칸의 숫자 네 개. 예약하면 선정에서 빠져 예약완료로 가고, 방문 날짜가 지나면 예약완료에서도 빠짐.
+ * 떨어진 것·끝난 것은 안 셈.
+ * @param {object[]} items itemsOf 결과 @param {string} todayStr
+ * @returns {{waiting:number,selected:number,booked:number,done:number}}
  */
-export function tally(items) {
-  const counted = (i) => ACTIVE.includes(i.stage) && !(i.c.source === 'manual' && i.c.raw?.needs_review === false);
-  const active = items.filter(counted).length;
-  const waiting = items.filter((i) => i.stage === 'waiting').length;
-  return { active, waiting, level: active > 3 ? 'red' : 'ok' };
+export function tally(items, todayStr) {
+  const n = (f) => items.filter(f).length;
+  return {
+    waiting: n((i) => i.stage === 'waiting'),
+    selected: n((i) => ['need_reserve', 'sms_sent', 'need_receive'].includes(i.stage)),
+    booked: n((i) => i.stage === 'confirmed' && (i.plan.visit_at || '') >= todayStr),
+    done: n((i) => i.stage === 'done'),
+  };
 }
 
 /**
@@ -298,7 +302,7 @@ export function todos(items, todayStr) {
     if (visit === 0 || visit === 1) add('visit', 'visit', `${visit ? '내일' : '오늘'} 방문 ${plan.visit_at.slice(11, 16)}`, 'visit');
     if (needsCheck(c, plan) && c.fetch_state !== 'read_fail') add('check', 'etc', '확인할 것', 'check');
     if (stage === 'need_reserve') add('reserve', 'reserve', '예약 잡기', 'reserve');
-    if (stage === 'visited') add('write', 'deadline', '글 쓰고 제출', 'submit');
+    if (stage === 'visited' || (stage === 'confirmed' && visit < 0)) add('write', 'deadline', '글 쓰고 제출', 'submit');
   }
   const order = ['submit', 'read', 'due', 'visit', 'check', 'reserve', 'write'];
   return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));

@@ -37,7 +37,7 @@ export function demoState(today) {
       dates: { announce: day(-20), review_end: day(-1) }, raw_hash: 'e1', info: null, raw: { guide: null, keywords: '이태원 국수', address: '서울 용산구 가상로 3', reserve_note: null, cautions } },
     { site: 'manual', source: 'manual', cid: 'm1', kind: 'visit', fetch_state: 'ok', title: '숲속베이커리 망원점', offer: '빵 2만원 체험권', site_status: 'applied', selected_at: null,
       dates: { announce: day(3), review_end: null }, raw_hash: null, info: null, url: null,
-      raw: { site_name: '레뷰', address: '서울 마포구 가상길 21', keywords: '망원 빵집', guide: null, needs_review: true } },
+      raw: { site_name: '레뷰', address: '서울 마포구 가상길 21', keywords: '망원 빵집', guide: null } },
   ];
   return {
     campaigns,

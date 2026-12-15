@@ -39,20 +39,23 @@ test('단계: 옆길과 배송형', () => {
   assert.equal(stageOf(camp({ kind: 'delivery' }), { visited: true }), 'visited');
 });
 
-test('진행 중 3건 세기', () => {
-  const mk = (stage, c = camp()) => ({ stage, c });
-  const two = [mk('need_reserve'), mk('confirmed'), mk('waiting')];
-  assert.deepEqual(tally(two), { active: 2, waiting: 1, level: 'ok' });
-  assert.equal(tally([...two, mk('need_reserve')]).active, 3);                       // 선정 직후 +1
-  assert.equal(tally([...two, mk('done')]).active, 2);                               // 제출 완료 직후 -1
-  assert.equal(tally([...two, mk('dropped'), mk('ended'), mk('missed')]).active, 2); // 탈락·종료 안 셈
-  assert.equal(tally([...two, mk('submit_failed')]).active, 3);                      // 제출 실패는 셈
-  assert.equal(tally([...two, mk('need_receive', camp({ kind: 'delivery' }))]).active, 3);
-  const manual = (needs) => camp({ site: 'manual', source: 'manual', raw: { needs_review: needs } });
-  assert.equal(tally([...two, mk('need_reserve', manual(true))]).active, 3);
-  assert.equal(tally([...two, mk('need_reserve', manual(false))]).active, 2);
-  assert.equal(tally([...two, mk('visited'), mk('waiting')]).level, 'ok');           // 발표 대기는 몇 건이든 경고 아님
-  assert.equal(tally([...two, mk('visited'), mk('sms_sent')]).level, 'red');         // 4번째 선정
+test('위 칸 숫자 네 개: 발표대기·선정·예약완료·등록완료', () => {
+  const mk = (stage, plan = {}) => ({ stage, plan, c: camp() });
+  const count = (...list) => Object.values(tally(list, TODAY)).join(' ');
+  assert.deepEqual(tally([], TODAY), { waiting: 0, selected: 0, booked: 0, done: 0 });
+  assert.equal(count(mk('waiting'), mk('waiting'), mk('need_reserve'), mk('sms_sent'), mk('need_receive')), '2 3 0 0');   // 문자만 보낸 것은 아직 선정
+  assert.equal(count(mk('waiting'), mk('need_reserve')), '1 1 0 0');
+  assert.equal(count(mk('waiting'), mk('confirmed', { visit_at: '2026-12-20T13:00' })), '1 0 1 0');                          // 예약하면 선정 → 예약완료
+  assert.equal(count(mk('confirmed', { visit_at: `${TODAY}T13:00` })), '0 0 1 0');                                          // 오늘 방문까지는 예약완료
+  assert.equal(count(mk('confirmed', { visit_at: '2026-12-12T13:00' }), mk('visited'), mk('submit_requested'), mk('submit_failed')), '0 0 0 0');
+  assert.equal(count(mk('done'), mk('dropped'), mk('ended'), mk('missed')), '0 0 0 1');                                     // 떨어진 것·끝난 것은 안 셈
+  assert.equal(count(...Array(7).fill(mk('need_reserve'))), '0 7 0 0');                                                     // 건수 제한 없음
+});
+
+test('방문 날짜가 지나면 글 쓰고 제출이 할 일로 뜸', () => {
+  const at = (visit_at) => todos(itemsOf({ campaigns: [camp()], plans: { 'gangnam/1': { confirmed: true, visit_at } }, submits: [] }), TODAY).map((t) => t.kind);
+  assert.deepEqual(at('2026-12-12T13:00'), ['write']);
+  assert.deepEqual(at(`${TODAY}T13:00`), ['visit']);
 });
 
 test('시간 버튼: 평일·주말·브레이크타임·마지막 주문', () => {
