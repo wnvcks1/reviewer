@@ -98,7 +98,8 @@ dl{margin:0}
 .slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .slots button{white-space:nowrap;min-height:42px;border-radius:11px;border:1px solid var(--sky-line);background:#fff;font-weight:700;font-size:14px}
 .slots button.sel{background:#fff;border:2px solid var(--blue);color:var(--blue)}
-.slots.menu{grid-template-columns:1fr}.slots.menu button{padding:8px 12px;text-align:left;white-space:normal}
+.slots.menu{grid-template-columns:1fr}.slots.menu button{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;text-align:left;white-space:normal}
+.slots.menu .won{white-space:nowrap}
 .pickcal button{color:var(--blue)}
 .pickcal button.sel{background:#fff;color:var(--blue);border:2px solid var(--blue)}
 .pickcal button.today:not(.sel){border-color:transparent}

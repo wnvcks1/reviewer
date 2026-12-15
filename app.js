@@ -231,7 +231,7 @@ function reserveView(it) {
       <button data-act="people" data-key="${k}" data-d="1" aria-label="늘리기">+</button>
       ${min > 1 ? `<span class="red">${min === 2 ? '1인 체험 불가' : `${min}명부터`}</span>` : ''}</div></section>
     ${opts.length > 1 ? `<section class="card" data-part="메뉴"><h3>메뉴 · 하나 고르기</h3><div class="slots menu">${opts.map((o) => `<button class="${o === p.menu ? 'sel' : ''}"
-      data-act="menu" data-key="${k}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div></section>` : ''}
+      data-act="menu" data-key="${k}" data-v="${esc(o)}"><span>${esc(o)}</span>${info.menu_prices?.[o] ? `<span class="won">${info.menu_prices[o].toLocaleString()}원</span>` : ''}</button>`).join('')}</div></section>` : ''}
     <section class="card" data-part="빈칸"><h3>${bySms ? '보낼 문자' : '예약 내용'}</h3>
       ${miss.length ? `<button class="banner amber" data-act="sheet" data-sheet="settings">설정에 ${miss.join('·')} 넣기 ›</button>` : ''}
       <textarea rows="${Math.min(18, body.split('\n').length + 1)}" data-body="${k}">${esc(body)}</textarea>
