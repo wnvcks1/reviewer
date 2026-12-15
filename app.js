@@ -222,8 +222,8 @@ function reserveView(it) {
       data-act="time" data-key="${k}" data-t="${s.t}">${s.t}</button>`).join('')}</div></section>
     <section class="card"><h3>인원</h3><div class="stepper"><button data-act="people" data-key="${k}" data-d="-1" aria-label="줄이기" ${p.people <= min ? 'disabled' : ''}>−</button><b>${p.people}명</b>
       <button data-act="people" data-key="${k}" data-d="1" aria-label="늘리기">+</button>
-      ${min > 1 ? `<span class="red">${min === 2 ? '1인 체험 불가' : `${min}명부터`}</span>` : ''}
-      <button class="btn dark" data-act="book" data-key="${k}" data-need="${need}">예약</button></div></section>${menuCard}` : ''}
+      ${min > 1 ? `<span class="red">${min === 2 ? '1인 체험 불가' : `${min}명부터`}</span>` : ''}</div></section>${menuCard}
+    <div class="btns"><button class="btn dark" data-act="book" data-key="${k}" data-need="${need}">예약</button></div>` : ''}
     ${ready ? `<section class="card"><h3>${bySms ? '보낼 문자' : '예약 내용'}</h3>
       ${miss.length ? `<button class="banner amber" data-act="sheet" data-sheet="settings">설정에 ${miss.join('·')} 넣기 ›</button>` : ''}
       <textarea rows="${Math.min(12, body.split('\n').length + 1)}" data-body="${k}">${esc(body)}</textarea>
