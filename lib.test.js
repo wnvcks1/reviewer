@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   stageOf, tally, slots, dayOff, fillTemplate, missingSlots, smsHref, mapHref, dday, ddayLabel, fmtDate, fmtTime,
-  effectiveInfo, needsCheck, availText, mustLines, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
+  effectiveInfo, needsCheck, availText, mustLines, offerText, defaultTemplate, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
 } from './lib.js';
 
 const TODAY = '2026-12-13';
@@ -166,6 +166,19 @@ test('문자 양식: 메뉴 칸', () => {
   const v = { name: '홍길동', date: '2026-12-05', time: '19:00', people: 2 };
   assert.equal(fillTemplate('{성함}/{메뉴}/{인원}', { ...v, menu: 'A코스' }), '홍길동/A코스/2명');
   assert.equal(fillTemplate('{성함}/{메뉴}', v), '홍길동/');
+});
+
+test('공고에 양식이 없을 때 쓰는 양식', () => {
+  const v = { name: '홍길동', date: '2026-12-05', time: '19:30', people: 2, menu: '곱창' };
+  assert.equal(fillTemplate(defaultTemplate('강남맛집', false), v), '강남맛집 체험단 예약\n성함: 홍길동\n방문날짜: 12월 5일(토)\n방문시간: 19시 30분\n인원: 2명');
+  assert.ok(fillTemplate(defaultTemplate('강남맛집', true), v).endsWith('인원: 2명\n메뉴: 곱창'));
+});
+
+test('제공은 한 덩어리로, 같은 말은 한 번만', () => {
+  assert.equal(offerText({ offer: '4만원 체험권 (2인기준)' }, { support: '4만원 체험권 (2인 기준)', menu: null }), '4만원 체험권 (2인 기준)');
+  assert.equal(offerText({ offer: 'x' }, { support: 'A 또는 B 중 택1', menu: 'A 또는 B', menu_options: ['A', 'B'] }), 'A 또는 B 중 택1');
+  assert.equal(offerText({ offer: 'x' }, { support: '2인 체험권', menu_options: ['A코스', 'B코스'] }), '2인 체험권\nA코스\nB코스');
+  assert.equal(offerText({ offer: '빵 2만원' }, null), '빵 2만원');
 });
 
 test('폰에 쌓인 변경을 서버 사본 위에 얹기', () => {

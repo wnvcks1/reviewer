@@ -25,6 +25,7 @@ button{cursor:pointer}
 .grow{flex:1}
 .icon{width:40px;height:40px;border:0;background:none;font-size:20px;border-radius:12px;color:var(--ink);flex:none}
 .icon:active{background:var(--sky-soft)}
+.icon.back{width:46px;height:46px;display:grid;place-items:center;background:#fff;border:1px solid var(--sky-line)}
 .spin{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:10px 0}
@@ -74,7 +75,7 @@ button{cursor:pointer}
 .btn[disabled],.btn.off{opacity:.45;pointer-events:none}
 .btns{display:flex;gap:8px;margin-top:10px}
 .btns .btn{flex:1}
-.seg{display:flex;gap:4px;overflow-x:auto;margin:4px -16px 0;padding:0 16px 2px;scrollbar-width:none;position:sticky;top:calc(64px + env(safe-area-inset-top));background:var(--bg);z-index:4}
+.seg{display:flex;gap:4px;overflow-x:auto;margin:4px -16px 0;padding:0 16px 2px;scrollbar-width:none;position:sticky;top:calc(70px + env(safe-area-inset-top));background:var(--bg);z-index:4}
 .seg::-webkit-scrollbar{display:none}
 .seg a{flex:1;text-align:center;padding:9px 6px;border-radius:11px;font-weight:700;font-size:14px;color:var(--sub);text-decoration:none;white-space:nowrap}
 .seg a.on{background:var(--ink);color:#fff}
@@ -89,6 +90,7 @@ dl{margin:0}
 .big{font-size:19px;font-weight:800;letter-spacing:-.3px}
 .cal-head{display:flex;align-items:center;justify-content:space-between;margin:2px 0 8px}
 .cal-head b{font-size:16px}
+.cal-head .icon{font-size:30px;line-height:1}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .cal .dow{font-size:11.5px;color:var(--mute);text-align:center;font-weight:700;padding:2px 0}
 .cal button{aspect-ratio:1/1;border:1px solid transparent;border-radius:11px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-weight:700;font-size:14px;padding:0}
@@ -108,9 +110,13 @@ dl{margin:0}
 .pickcal button{color:var(--blue)}
 .pickcal button.sel{background:#fff;color:var(--blue);border:2px solid var(--blue)}
 .pickcal button.today:not(.sel){border-color:transparent}
-.stepper{display:flex;align-items:center;gap:14px}
+.stepper{display:flex;align-items:center;gap:9px}
 .stepper button{width:42px;height:42px;border-radius:12px;border:1px solid var(--sky-line);background:#fff;font-size:20px;font-weight:700}
-.stepper b{font-size:18px;min-width:44px;text-align:center}
+.stepper b{font-size:18px;min-width:38px;text-align:center}
+.stepper button[disabled]{opacity:.35}
+.stepper .red{color:var(--red);font-weight:700;font-size:13.5px;white-space:nowrap}
+.stepper .btn{width:auto;margin-left:auto;padding:0 18px;font-size:15px;border-color:var(--ink)}
+.offer{white-space:pre-line;font-size:15px;line-height:1.6}
 textarea,input[type=text],input[type=url],input[type=email],input[type=password],input[type=tel],input[type=date],input[type=time],input[type=number],select{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff;font-size:15px;min-height:46px}
 textarea{resize:vertical;line-height:1.55}
 textarea:focus,input:focus,select:focus{outline:2px solid var(--sky-line);border-color:var(--sky-line)}

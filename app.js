@@ -98,7 +98,7 @@ function eventRow(e) {
   const it = find(e.key);
   return `<a class="row" href="${href(it.c, e.type === 'deadline' ? 'submit' : e.type === 'visit' ? 'visit' : 'reserve')}" ${link}>
     <i class="bar ${e.type}"></i><div class="main"><b>${esc(e.title)}</b>
-    <span>${L.fmtDate(e.date)} · ${EVENT[e.type]}${e.time ? ` ${L.fmtTime(e.time)}` : ''}</span></div>
+    <span>${L.fmtDate(e.date)} · ${EVENT[e.type]}${e.time ? ` ${e.time}` : ''}</span></div>
     <div class="side">${L.ddayLabel(L.dday(e.date, today()))}</div></a>`;
 }
 
@@ -183,16 +183,18 @@ function reserveView(it) {
     <section class="card"><h3>예약${METHOD[r.method] ? ` - ${METHOD[r.method]}` : ''}</h3>
     <div class="inline"><div class="big">${esc(phone) || '번호 없음'}</div>${phone ? `<button class="btn small" data-act="copy" data-text="${esc(phone)}">복사</button><a class="btn small" href="tel:${phone.replace(/\D/g, '')}">전화</a>` : ''}</div>
     <dl>${kv('조건', [r.note, c.raw?.reserve_note].filter(Boolean).join('\n'))}${kv('예약 가능', L.availText(info))}</dl></section>
-    <section class="card"><h3>제공</h3><dl>${kv('내역', c.offer)}${kv('지원', info?.support)}${kv('메뉴', info?.menu)}${kv('고를 수 있는 것', opts.join('\n'))}</dl></section>`;
+    <section class="card"><h3>제공</h3><div class="offer">${esc(L.offerText(c, info))}</div></section>`;
   if (plan.visit_at && stage !== 'need_reserve') {
     const next = { sms_sent: ['예약 확정', { confirmed: true }], confirmed: ['방문 완료', { visited: true }] }[stage];
     const again = { visit_at: null, sms_sent_at: null, confirmed: false, visited: false };
     return `${head}<section class="card"><h3>${L.stageLabel(stage, c.kind)}</h3>
-      <div class="big">${L.fmtDate(plan.visit_at)} ${L.fmtTime(plan.visit_at.slice(11, 16))} · ${plan.people || 2}명</div>
+      <div class="big">${L.fmtDate(plan.visit_at)} ${plan.visit_at.slice(11, 16)} · ${plan.people || 2}명</div>
       <div class="btns">${next ? `<button class="btn dark" data-act="plan" data-key="${k}" data-patch="${esc(JSON.stringify(next[1]))}">${next[0]}</button>` : ''}
       <button class="btn" data-act="plan" data-key="${k}" data-patch="${esc(JSON.stringify(again))}">다시 잡기</button></div></section>`;
   }
-  const p = (ui.pick[key] ||= { month: today().slice(0, 7), date: null, time: null, people: plan.people || 2, body: null });
+  const p = (ui.pick[key] ||= { month: today().slice(0, 7), date: null, time: null, people: plan.people || 2, body: null, made: false });
+  const min = r.min_people || 1;
+  p.people = Math.max(min, p.people);
   const [y, m] = p.month.split('-').map(Number);
   const cell = (d) => {
     if (!d) return '<span></span>';
@@ -201,11 +203,12 @@ function reserveView(it) {
       data-act="pick" data-key="${k}" data-date="${d}">${Number(d.slice(8))}</button>`;
   };
   const sl = p.date ? L.slots(info, p.date, today()).list.filter((s) => s.state === 'ok') : [];
-  const tpl = r.template || L.DEFAULT_TEMPLATE;
+  const tpl = r.template || L.defaultTemplate(siteName(c), opts.length > 1);
   const menuCard = tpl.includes('{메뉴}') && opts.length > 1 ? `<section class="card"><h3>메뉴</h3><div class="slots menu">${opts.map((o) => `<button class="${o === p.menu ? 'sel' : ''}"
     data-act="menu" data-key="${k}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div></section>` : '';
   const prof = api.profile();
-  const ready = !!(p.date && p.time);
+  const need = !p.time ? '시간 먼저 고르기' : menuCard && !p.menu ? '메뉴 먼저 고르기' : '';
+  const ready = !!(p.made && p.date && !need);
   const body = ready ? p.body ?? L.fillTemplate(tpl, { ...prof, date: p.date, time: p.time, people: p.people, menu: p.menu ?? (opts.length === 1 ? opts[0] : '') }) : '';
   const miss = L.missingSlots(tpl, prof);
   const bySms = phone && r.method !== 'call' && r.method !== 'visit';
@@ -216,9 +219,11 @@ function reserveView(it) {
       <div class="cal pickcal">${L.DAY_KO.map((d) => `<div class="dow">${d}</div>`).join('')}${L.monthGrid(y, m).flat().map(cell).join('')}</div>
     </section>
     ${p.date ? `<section class="card"><h3>${L.fmtDate(p.date)}</h3><div class="slots">${sl.map((s) => `<button class="${s.state} ${s.t === p.time ? 'sel' : ''}"
-      data-act="time" data-key="${k}" data-t="${s.t}">${s.t.endsWith(':30') ? `${Number(s.t.slice(0, 2))}시 반` : L.fmtTime(s.t)}</button>`).join('')}</div></section>
-    <section class="card"><h3>인원</h3><div class="stepper"><button data-act="people" data-key="${k}" data-d="-1" aria-label="줄이기">−</button><b>${p.people}명</b>
-      <button data-act="people" data-key="${k}" data-d="1" aria-label="늘리기">+</button></div></section>${menuCard}` : ''}
+      data-act="time" data-key="${k}" data-t="${s.t}">${s.t}</button>`).join('')}</div></section>
+    <section class="card"><h3>인원</h3><div class="stepper"><button data-act="people" data-key="${k}" data-d="-1" aria-label="줄이기" ${p.people <= min ? 'disabled' : ''}>−</button><b>${p.people}명</b>
+      <button data-act="people" data-key="${k}" data-d="1" aria-label="늘리기">+</button>
+      ${min > 1 ? `<span class="red">${min === 2 ? '1인 체험 불가' : `${min}명부터`}</span>` : ''}
+      <button class="btn dark" data-act="book" data-key="${k}" data-need="${need}">예약</button></div></section>${menuCard}` : ''}
     ${ready ? `<section class="card"><h3>${bySms ? '보낼 문자' : '예약 내용'}</h3>
       ${miss.length ? `<button class="banner amber" data-act="sheet" data-sheet="settings">설정에 ${miss.join('·')} 넣기 ›</button>` : ''}
       <textarea rows="${Math.min(12, body.split('\n').length + 1)}" data-body="${k}">${esc(body)}</textarea>
@@ -232,8 +237,7 @@ function visitView(it) {
   const { c, plan, info, key } = it;
   const done = plan.checks || {};
   const shoot = info?.shoot || [];
-  return `<section class="card"><h3>제공</h3><dl>${kv('내역', c.offer)}${kv('지원', info?.support)}${kv('메뉴', info?.menu)}
-      ${kv('예약 가능', L.availText(info))}</dl></section>
+  return `<section class="card"><h3>제공</h3><div class="offer">${esc(L.offerText(c, info))}</div><dl>${kv('예약 가능', L.availText(info))}</dl></section>
     ${shoot.length ? `<section class="card"><h3>찍을 것</h3>${shoot.map((s) => `<label class="check"><input type="checkbox" data-check="${esc(key)}"
       value="${esc(s)}" ${done[s] ? 'checked' : ''}><span>${esc(s)}</span></label>`).join('')}</section>` : ''}
     ${listCard('주의', info?.cautions)}
@@ -294,7 +298,7 @@ function detailView(it, tab) {
   const left = c.dates?.review_end && L.ACTIVE.includes(stage) ? L.dday(c.dates.review_end, today()) : null;
   const cur = TABS[tab] ? tab : firstTab(it);
   const readFail = c.fetch_state === 'read_fail';
-  return `<header class="top"><button class="icon" data-act="back" aria-label="뒤로">‹</button><h1>${esc(c.title)}</h1><div class="grow"></div>
+  return `<header class="top"><button class="icon back" data-act="back" aria-label="뒤로"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4 7 12l8 8"/></svg></button><h1>${esc(c.title)}</h1><div class="grow"></div>
       ${c.source === 'manual' ? `<button class="icon" data-act="sheet" data-sheet="manual" data-key="${esc(it.key)}" aria-label="고치기">✎</button>` : ''}</header>
     <div class="chips"><span class="chip ${TONE[stage]}">${L.stageLabel(stage, c.kind)}</span><span class="chip">${esc(siteName(c))}</span><span class="chip">${KIND[c.kind]}</span>
       ${left !== null ? `<span class="chip ${left <= 3 ? 'red' : ''}">마감 ${L.ddayLabel(left)}</span>` : ''}</div>
@@ -400,10 +404,16 @@ const actions = {
   day: (el) => { ui.day = el.dataset.date; render(); },
   filter: (el) => { ui.filter = el.dataset.v; render(); },
   pmonth: (el) => { const p = pickOf(el); p.month = shiftMonth(p.month, Number(el.dataset.d)); render(); },
-  pick: (el) => { Object.assign(pickOf(el), { date: el.dataset.date, time: null, body: null }); render(); },
+  pick: (el) => { Object.assign(pickOf(el), { date: el.dataset.date, time: null, body: null, made: false }); render(); },
   time: (el) => { Object.assign(pickOf(el), { time: el.dataset.t, body: null }); render(); },
   people: (el) => { const p = pickOf(el); Object.assign(p, { people: Math.min(8, Math.max(1, p.people + Number(el.dataset.d))), body: null }); render(); },
   menu: (el) => { Object.assign(pickOf(el), { menu: el.dataset.v, body: null }); render(); },
+  book: (el) => {
+    if (el.dataset.need) { toast(el.dataset.need); return; }
+    pickOf(el).made = true;
+    render();
+    document.querySelector('[data-body]').scrollIntoView({ block: 'center' });
+  },
   copy: (el) => copy(el.dataset.text),
   copybody: () => copy(document.querySelector('textarea[data-body]').value),
   booked: (el) => {

@@ -4,7 +4,6 @@
 export const ACTIVE = ['need_reserve', 'sms_sent', 'confirmed', 'visited', 'need_receive', 'submit_requested', 'submit_failed'];
 export const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
-export const DEFAULT_TEMPLATE = '체험단 예약 / {성함} / {날짜} {시간} / {인원}';
 const SLOT_KEYS = { '{닉네임}': 'nick', '{성함}': 'name', '{전화번호}': 'phone', '{날짜}': 'date', '{시간}': 'time', '{인원}': 'people',
   '{월}': 'month', '{일}': 'day', '{시}': 'hour', '{분}': 'minute', '{메뉴}': 'menu' };
 
@@ -213,6 +212,20 @@ export function fillTemplate(tpl, v) {
   return tpl.replace(/\{[^{}]*\}/g, (m) => (m in SLOT_KEYS ? text[SLOT_KEYS[m]] || '' : m));
 }
 
+/** @param {string} site 사이트 이름 @param {boolean} menu 고를 메뉴가 있는지 @returns {string} 공고에 양식이 없을 때 쓰는 양식 */
+export function defaultTemplate(site, menu) {
+  return `${site} 체험단 예약\n성함: {성함}\n방문날짜: {날짜}\n방문시간: {시간}\n인원: {인원}${menu ? '\n메뉴: {메뉴}' : ''}`;
+}
+
+/**
+ * '제공' 한 덩어리. 정리본이 없으면 사이트의 제공 내역 그대로, 이미 들어 있는 메뉴는 되풀이하지 않음.
+ * @param {object} c 캠페인 @param {object|null} info 정리본 @returns {string}
+ */
+export function offerText(c, info) {
+  const base = info?.support || c.offer || '';
+  return [base, ...[info?.menu, ...(info?.menu_options || [])].filter((x) => x && !base.includes(x))].filter(Boolean).join('\n');
+}
+
 /** @param {string} tpl @param {object} v @returns {string[]} 양식에 필요한데 아직 안 넣은 내 정보 이름 */
 export function missingSlots(tpl, v) {
   return ['닉네임', '성함', '전화번호'].filter((n) => tpl.includes(`{${n}}`) && !v[SLOT_KEYS[`{${n}}`]]);
@@ -282,7 +295,7 @@ export function todos(items, todayStr) {
     const left = c.dates?.review_end ? dday(c.dates.review_end, todayStr) : null;
     if (left !== null && left <= 3 && stage !== 'submit_requested') add('due', left <= 1 ? 'red' : 'yellow', `마감 ${ddayLabel(left)}`, 'submit');
     const visit = plan.visit_at && !plan.visited ? dday(plan.visit_at, todayStr) : null;
-    if (visit === 0 || visit === 1) add('visit', 'blue', `${visit ? '내일' : '오늘'} 방문 ${fmtTime(plan.visit_at.slice(11, 16))}`, 'visit');
+    if (visit === 0 || visit === 1) add('visit', 'blue', `${visit ? '내일' : '오늘'} 방문 ${plan.visit_at.slice(11, 16)}`, 'visit');
     if (needsCheck(c, plan) && c.fetch_state !== 'read_fail') add('check', 'yellow', '확인할 것', 'check');
     if (stage === 'need_reserve') add('reserve', 'yellow', '예약 잡기', 'reserve');
     if (stage === 'visited') add('write', 'blue', '글 쓰고 제출', 'submit');
