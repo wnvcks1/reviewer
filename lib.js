@@ -161,24 +161,23 @@ function spanOf(info, weekend) {
 }
 
 /**
- * 30분 단위 시간 버튼. 공고의 체험 시간은 끝 시각까지, 영업시간 기준이면 마지막 주문 전까지. 브레이크타임은 뺌.
+ * 30분 단위 시간 버튼. 날짜를 아직 안 골랐으면(null) 평일·주말 시간을 합쳐서 냄. 공고의 체험 시간은 끝 시각까지, 영업시간 기준이면 마지막 주문 전까지. 브레이크타임은 뺌.
  * @param {object|null} info 정리본(hours = 체험 가능 시간, shop = 영업시간)
- * @param {string} dateStr @param {string} todayStr
+ * @param {string|null} dateStr @param {string} todayStr
  * @returns {{off:string|null, list:{t:string,state:'ok'|'off'|'break'}[]}} off = 그날 전체가 안 되는 이유
  */
 export function slots(info, dateStr, todayStr) {
-  const dow = toDate(dateStr).getDay();
-  const { span, own } = spanOf(info, dow === 0 || dow === 6);
-  const off = dayOff(info, dateStr, todayStr);
-  const start = toMin(span[0]);
-  const end = toMin(span[1]);
-  const last = end <= start ? 24 * 60 - 30 : own ? end : end - 30;   // 자정을 넘겨 닫으면 그날 23:30 까지
-  const list = [];
-  for (let m = start; m <= last; m += 30) {
-    const t = fromMin(m);
-    list.push({ t, state: off ? 'off' : (info?.shop?.breaks || []).some(([a, b]) => t >= a && t < b) ? 'break' : 'ok' });
+  const off = dateStr ? dayOff(info, dateStr, todayStr) : null;
+  const times = new Set();
+  for (const weekend of dateStr ? [[0, 6].includes(toDate(dateStr).getDay())] : [false, true]) {
+    const { span, own } = spanOf(info, weekend);
+    const start = toMin(span[0]);
+    const end = toMin(span[1]);
+    const last = end <= start ? 24 * 60 - 30 : own ? end : end - 30;   // 자정을 넘겨 닫으면 그날 23:30 까지
+    for (let m = start; m <= last; m += 30) times.add(fromMin(m));
   }
-  return { off, list };
+  const state = (t) => (off ? 'off' : (info?.shop?.breaks || []).some(([a, b]) => t >= a && t < b) ? 'break' : 'ok');
+  return { off, list: [...times].sort().map((t) => ({ t, state: state(t) })) };
 }
 
 /**
@@ -203,22 +202,30 @@ export function availText(info) {
   ].filter(Boolean).join('\n');
 }
 
+/** 예약 문자에서 아직 안 고른 칸 */
+export const BLANK = '__';
+
 /**
- * 예약 양식의 빈칸을 채움. 줄바꿈과 나머지 글자는 그대로 둠.
+ * 예약 양식의 빈칸을 채움. 아직 안 고른 칸은 __ 로 남기고, 줄바꿈과 나머지 글자는 그대로 둠.
  * @param {string} tpl {닉네임} {성함} {전화번호} {날짜} {시간} {인원} 이 든 양식. {월} {일} {시} {분} 은 숫자만 채움
- * @param {{name?:string,phone?:string,nick?:string,date:string,time:string,people:number}} v
+ * @param {{name?:string,phone?:string,nick?:string,date?:string,time?:string,people?:number,menu?:string}} v
  * @returns {string}
  */
 export function fillTemplate(tpl, v) {
   const text = { ...v, date: v.date && fmtDate(v.date), time: v.time && fmtTime(v.time), people: v.people && `${v.people}명`,
     month: v.date && String(Number(v.date.slice(5, 7))), day: v.date && String(Number(v.date.slice(8, 10))),
     hour: v.time && String(Number(v.time.slice(0, 2))), minute: v.time && v.time.slice(3, 5) };
-  return tpl.replace(/\{[^{}]*\}/g, (m) => (m in SLOT_KEYS ? text[SLOT_KEYS[m]] || '' : m));
+  return tpl.replace(/\{[^{}]*\}/g, (m) => (m in SLOT_KEYS ? text[SLOT_KEYS[m]] || BLANK : m));
 }
 
-/** @param {string} site 사이트 이름 @param {boolean} menu 고를 메뉴가 있는지 @returns {string} 공고에 양식이 없을 때 쓰는 양식 */
-export function defaultTemplate(site, menu) {
-  return `${site} 체험단 예약\n성함: {성함}\n방문날짜: {날짜}\n방문시간: {시간}\n인원: {인원}${menu ? '\n메뉴: {메뉴}' : ''}`;
+/**
+ * 예약 문자 양식. 공고가 준 양식을 쓰고, 없으면 기본 양식. 고를 메뉴가 둘 이상이면 메뉴 칸이 꼭 있게 함.
+ * @param {object|null} info 정리본 @param {string} site 사이트 이름 @returns {string}
+ */
+export function smsTemplate(info, site) {
+  const tpl = info?.reserve?.template || `${site} 체험단 예약\n성함: {성함}\n방문날짜: {날짜}\n방문시간: {시간}\n인원: {인원}`;
+  if ((info?.menu_options || []).length < 2 || tpl.includes('{메뉴}')) return tpl;
+  return tpl + (tpl.includes('/') && !tpl.includes('\n') ? '/{메뉴}' : '\n메뉴: {메뉴}');
 }
 
 /**

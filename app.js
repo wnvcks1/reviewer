@@ -163,6 +163,19 @@ function listView() {
     <button class="fab" data-act="sheet" data-sheet="manual" aria-label="손으로 추가">+</button>`;
 }
 
+/**
+ * 지금까지 고른 것으로 만든 예약 문자.
+ * @param {object} it itemsOf 항목 @returns {{auto:string, body:string, need:string}} auto = 앱이 채운 글, body = 내가 손댄 것까지 합친 글, need = 아직 안 고른 칸('' 이면 다 고름)
+ */
+function draft(it) {
+  const p = ui.pick[it.key];
+  const opts = it.info?.menu_options || [];
+  const auto = L.fillTemplate(L.smsTemplate(it.info, siteName(it.c)), { ...api.profile(), date: p.date, time: p.time, people: p.people, menu: p.menu ?? (opts.length === 1 ? opts[0] : '') });
+  const body = p.body ?? auto + (p.tail || '');
+  const need = !p.date ? '날짜' : !p.time ? '시간' : opts.length > 1 && !p.menu ? '메뉴' : body.includes(L.BLANK) ? '빈칸' : '';
+  return { auto, body, need };
+}
+
 function reserveView(it) {
   const { c, plan, stage, info, key } = it;
   const k = esc(key);
@@ -191,7 +204,7 @@ function reserveView(it) {
       <div class="btns">${next ? `<button class="btn dark" data-act="plan" data-key="${k}" data-patch="${esc(JSON.stringify(next[1]))}">${next[0]}</button>` : ''}
       <button class="btn" data-act="plan" data-key="${k}" data-patch="${esc(JSON.stringify(again))}">다시 잡기</button></div></section>`;
   }
-  const p = (ui.pick[key] ||= { month: today().slice(0, 7), date: null, time: null, people: plan.people || 2, body: null, made: false });
+  const p = (ui.pick[key] ||= { month: today().slice(0, 7), date: null, time: null, people: plan.people || 2, menu: null, body: null, tail: '' });
   const min = r.min_people || 1;
   p.people = Math.max(min, p.people);
   const [y, m] = p.month.split('-').map(Number);
@@ -201,35 +214,31 @@ function reserveView(it) {
     return `<button class="${off ? 'off' : ''} ${d === p.date ? 'sel' : ''} ${d === today() ? 'today' : ''}" ${off ? 'disabled' : ''}
       data-act="pick" data-key="${k}" data-date="${d}">${Number(d.slice(8))}</button>`;
   };
-  const sl = p.date ? L.slots(info, p.date, today()).list.filter((s) => s.state === 'ok') : [];
-  const tpl = r.template || L.defaultTemplate(siteName(c), opts.length > 1);
-  const menuCard = tpl.includes('{메뉴}') && opts.length > 1 ? `<section class="card"><h3>메뉴</h3><div class="slots menu">${opts.map((o) => `<button class="${o === p.menu ? 'sel' : ''}"
-    data-act="menu" data-key="${k}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div></section>` : '';
-  const prof = api.profile();
-  const need = !p.time ? '시간 먼저 고르기' : menuCard && !p.menu ? '메뉴 먼저 고르기' : '';
-  const ready = !!(p.made && p.date && !need);
-  const body = ready ? p.body ?? L.fillTemplate(tpl, { ...prof, date: p.date, time: p.time, people: p.people, menu: p.menu ?? (opts.length === 1 ? opts[0] : '') }) : '';
-  const miss = L.missingSlots(tpl, prof);
+  const sl = L.slots(info, p.date, today()).list.filter((s) => s.state === 'ok');
+  const { body, need } = draft(it);
+  const miss = L.missingSlots(L.smsTemplate(info, siteName(c)), api.profile());
+  const wait = need ? 'wait' : '';
   const bySms = phone && r.method !== 'call' && r.method !== 'visit';
   return `${head}
-    <section class="card">
+    <section class="card" data-part="날짜"><h3>날짜</h3>
       <div class="cal-head"><button class="icon" data-act="pmonth" data-key="${k}" data-d="-1" aria-label="이전 달">‹</button><b>${y}년 ${m}월</b>
         <button class="icon" data-act="pmonth" data-key="${k}" data-d="1" aria-label="다음 달">›</button></div>
       <div class="cal pickcal">${L.DAY_KO.map((d) => `<div class="dow">${d}</div>`).join('')}${L.monthGrid(y, m).flat().map(cell).join('')}</div>
     </section>
-    ${p.date ? `<section class="card"><h3>${L.fmtDate(p.date)}</h3><div class="slots">${sl.map((s) => `<button class="${s.state} ${s.t === p.time ? 'sel' : ''}"
+    <section class="card" data-part="시간"><h3>시간${p.date ? ` · ${L.fmtDate(p.date)}` : ''}</h3><div class="slots">${sl.map((s) => `<button class="${s.t === p.time ? 'sel' : ''}"
       data-act="time" data-key="${k}" data-t="${s.t}">${s.t}</button>`).join('')}</div></section>
     <section class="card"><h3>인원</h3><div class="stepper"><button data-act="people" data-key="${k}" data-d="-1" aria-label="줄이기" ${p.people <= min ? 'disabled' : ''}>−</button><b>${p.people}명</b>
       <button data-act="people" data-key="${k}" data-d="1" aria-label="늘리기">+</button>
-      ${min > 1 ? `<span class="red">${min === 2 ? '1인 체험 불가' : `${min}명부터`}</span>` : ''}</div></section>${menuCard}
-    <div class="btns"><button class="btn dark" data-act="book" data-key="${k}" data-need="${need}">예약</button></div>` : ''}
-    ${ready ? `<section class="card"><h3>${bySms ? '보낼 문자' : '예약 내용'}</h3>
+      ${min > 1 ? `<span class="red">${min === 2 ? '1인 체험 불가' : `${min}명부터`}</span>` : ''}</div></section>
+    ${opts.length > 1 ? `<section class="card" data-part="메뉴"><h3>메뉴 · 하나 고르기</h3><div class="slots menu">${opts.map((o) => `<button class="${o === p.menu ? 'sel' : ''}"
+      data-act="menu" data-key="${k}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div></section>` : ''}
+    <section class="card" data-part="빈칸"><h3>${bySms ? '보낼 문자' : '예약 내용'}</h3>
       ${miss.length ? `<button class="banner amber" data-act="sheet" data-sheet="settings">설정에 ${miss.join('·')} 넣기 ›</button>` : ''}
-      <textarea rows="${Math.min(12, body.split('\n').length + 1)}" data-body="${k}">${esc(body)}</textarea>
-      <div class="btns">${bySms ? `<a class="btn primary" data-sms href="${esc(L.smsHref(phone, body))}">문자 보내기</a>` : ''}
-        <button class="btn" data-act="copybody">복사</button></div>
-      <div class="btns"><button class="btn dark" data-act="booked" data-key="${k}" data-mode="${bySms ? 'sent' : 'confirmed'}">${bySms ? '보냈음' : '예약 잡았음'}</button></div>
-    </section>` : ''}`;
+      <textarea rows="${Math.min(18, body.split('\n').length + 1)}" data-body="${k}">${esc(body)}</textarea>
+      <div class="btns">${bySms ? `<a class="btn primary ${wait}" data-sms data-need="${need}" href="${esc(L.smsHref(phone, body))}">문자 보내기</a>` : ''}
+        <button class="btn ${wait}" data-act="copybody" data-need="${need}">복사</button></div>
+      <div class="btns"><button class="btn dark ${wait}" data-act="booked" data-need="${need}" data-key="${k}" data-mode="${bySms ? 'sent' : 'confirmed'}">${bySms ? '보냈음' : '예약 잡았음'}</button></div>
+    </section>`;
 }
 
 function visitView(it) {
@@ -402,16 +411,16 @@ const actions = {
   day: (el) => { ui.day = el.dataset.date; render(); },
   filter: (el) => { ui.filter = el.dataset.v; render(); },
   pmonth: (el) => { const p = pickOf(el); p.month = shiftMonth(p.month, Number(el.dataset.d)); render(); },
-  pick: (el) => { Object.assign(pickOf(el), { date: el.dataset.date, time: null, body: null, made: false }); render(); },
+  pick: (el) => {
+    const p = pickOf(el);
+    const { date } = el.dataset;
+    const ok = L.slots(find(el.dataset.key).info, date, today()).list.some((s) => s.t === p.time && s.state === 'ok');
+    Object.assign(p, { date, time: ok ? p.time : null, body: null });   // 먼저 고른 시간이 그날 되면 그대로 둠
+    render();
+  },
   time: (el) => { Object.assign(pickOf(el), { time: el.dataset.t, body: null }); render(); },
   people: (el) => { const p = pickOf(el); Object.assign(p, { people: Math.min(8, Math.max(1, p.people + Number(el.dataset.d))), body: null }); render(); },
   menu: (el) => { Object.assign(pickOf(el), { menu: el.dataset.v, body: null }); render(); },
-  book: (el) => {
-    if (el.dataset.need) { toast(el.dataset.need); return; }
-    pickOf(el).made = true;
-    render();
-    document.querySelector('[data-body]').scrollIntoView({ block: 'center' });
-  },
   copy: (el) => copy(el.dataset.text),
   copybody: () => copy(document.querySelector('textarea[data-body]').value),
   booked: (el) => {
@@ -506,6 +515,13 @@ async function start() {
       scrollTo(0, 0);
       return;
     }
+    const need = e.target.closest('[data-need]')?.dataset.need;
+    if (need) {                                           // 덜 고른 문자는 못 보냄 → 안 고른 칸으로 데려감
+      e.preventDefault();
+      toast(need === '빈칸' ? `${L.BLANK} 칸 채우기` : `${need} 고르기`);
+      document.querySelector(`[data-part="${need}"]`).scrollIntoView({ block: 'center' });
+      return;
+    }
     const el = e.target.closest('[data-act]');
     if (!el || (el.classList.contains('sheet-bg') && e.target !== el)) return;   // 시트 안쪽을 눌러서는 안 닫힘
     actions[el.dataset.act](el);
@@ -517,11 +533,16 @@ async function start() {
   document.addEventListener('input', (e) => {
     const key = e.target.dataset?.body;
     if (!key) return;
-    ui.pick[key].body = e.target.value;
     const it = find(key);
+    const p = ui.pick[key];
+    const text = e.target.value;
+    const { auto } = draft(it);
+    Object.assign(p, text.startsWith(auto) ? { body: null, tail: text.slice(auto.length) } : { body: text });   // 끝에 덧붙인 말은 다른 것을 다시 골라도 남김
+    const { need } = draft(it);
+    document.querySelectorAll('[data-need]').forEach((b) => { b.dataset.need = need; b.classList.toggle('wait', !!need); });
     const sms = document.querySelector('a[data-sms]');
     const phone = it.info?.reserve?.phone || L.phonesIn(it.c.raw?.guide)[0];
-    if (sms && phone) sms.href = L.smsHref(phone, e.target.value);
+    if (sms && phone) sms.href = L.smsHref(phone, text);
   });
   document.addEventListener('change', (e) => {
     const key = e.target.dataset?.check;

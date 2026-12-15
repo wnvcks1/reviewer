@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   stageOf, tally, slots, dayOff, fillTemplate, missingSlots, smsHref, mapHref, dday, ddayLabel, fmtDate, fmtTime,
-  effectiveInfo, needsCheck, availText, mustLines, offerText, defaultTemplate, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
+  effectiveInfo, needsCheck, availText, mustLines, offerText, smsTemplate, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
 } from './lib.js';
 
 const TODAY = '2026-12-13';
@@ -113,7 +113,7 @@ test('양식 채우기: 한 줄형·여러 줄형', () => {
   assert.deepEqual(missingSlots(multi, { name: '홍길동' }), ['닉네임', '전화번호']);
   const parts = '성함: {성함}|방문날짜: {월}월 {일}일|방문시간: {시}시 {분}분|인원: {인원}';   // 숫자만 채우는 양식
   assert.equal(fillTemplate(parts, { ...v, date: '2026-12-05', time: '19:00' }), '성함: 홍길동|방문날짜: 12월 5일|방문시간: 19시 00분|인원: 2명');
-  assert.equal(fillTemplate(parts, {}), '성함: |방문날짜: 월 일|방문시간: 시 분|인원: ');
+  assert.equal(fillTemplate(parts, {}), '성함: __|방문날짜: __월 __일|방문시간: __시 __분|인원: __');
   assert.deepEqual(missingSlots(INFO.reserve.template, { name: '' }), ['성함']);
 });
 
@@ -168,13 +168,13 @@ test('필수사항: 제한은 빨강으로 따로, 글 쓰는 법은 안 넣음'
 test('문자 양식: 메뉴 칸', () => {
   const v = { name: '홍길동', date: '2026-12-05', time: '19:00', people: 2 };
   assert.equal(fillTemplate('{성함}/{메뉴}/{인원}', { ...v, menu: 'A코스' }), '홍길동/A코스/2명');
-  assert.equal(fillTemplate('{성함}/{메뉴}', v), '홍길동/');
+  assert.equal(fillTemplate('{성함}/{메뉴}', v), '홍길동/__');   // 아직 안 고른 칸은 빈칸 표시
 });
 
 test('공고에 양식이 없을 때 쓰는 양식', () => {
   const v = { name: '홍길동', date: '2026-12-05', time: '19:30', people: 2, menu: '곱창' };
-  assert.equal(fillTemplate(defaultTemplate('강남맛집', false), v), '강남맛집 체험단 예약\n성함: 홍길동\n방문날짜: 12월 5일(토)\n방문시간: 19시 30분\n인원: 2명');
-  assert.ok(fillTemplate(defaultTemplate('강남맛집', true), v).endsWith('인원: 2명\n메뉴: 곱창'));
+  assert.equal(fillTemplate(smsTemplate(null, '강남맛집'), v), '강남맛집 체험단 예약\n성함: 홍길동\n방문날짜: 12월 5일(토)\n방문시간: 19시 30분\n인원: 2명');
+  assert.ok(fillTemplate(smsTemplate({ menu_options: ['곱창', '알곱창'] }, '강남맛집'), v).endsWith('인원: 2명\n메뉴: 곱창'));
 });
 
 test('제공은 한 덩어리로, 같은 말은 한 번만', () => {
@@ -228,4 +228,21 @@ test('마지막 수집 표시', () => {
   assert.equal(syncAlert([{ ok: false, message: 'login', finished_at: '2026-12-13T09:00:00Z' },
     { ok: true, finished_at: '2026-12-12T23:00:00Z' }], now).level, 'login');
   assert.equal(syncAlert([{ ok: false, message: 'x', finished_at: '2026-12-13T09:00:00Z' }], now).level, 'red');
+});
+
+test('고를 메뉴가 있으면 문자 양식에 메뉴 칸이 항상 있음', () => {
+  const of = (template, menu_options) => smsTemplate({ reserve: { template }, menu_options }, '강남맛집');
+  assert.equal(of('가게/{성함}/{인원}', ['A', 'B']), '가게/{성함}/{인원}/{메뉴}');
+  assert.equal(of('성함: {성함}\n인원: {인원}', ['A', 'B']), '성함: {성함}\n인원: {인원}\n메뉴: {메뉴}');
+  assert.equal(of('{메뉴}/{성함}', ['A', 'B']), '{메뉴}/{성함}');
+  assert.equal(of('가게/{성함}', []), '가게/{성함}');
+  assert.equal(of('가게/{성함}', ['A']), '가게/{성함}');
+});
+
+test('날짜를 고르기 전에는 평일·주말 시간을 합쳐서 보임', () => {
+  const list = slots({ hours: { weekday: ['13:00', '20:00'], weekend: ['11:00', '19:00'] } }, null, TODAY).list;
+  assert.equal(list[0].t, '11:00');
+  assert.equal(list.at(-1).t, '20:00');
+  assert.equal(list.length, 19);                                  // 겹치는 시간은 한 번만
+  assert.ok(list.every((x) => x.state === 'ok'));
 });
