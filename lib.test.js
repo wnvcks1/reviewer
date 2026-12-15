@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   stageOf, tally, slots, dayOff, fillTemplate, missingSlots, smsHref, mapHref, dday, ddayLabel, fmtDate, fmtTime,
-  effectiveInfo, needsCheck, availText, mustLines, offerText, smsTemplate, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
+  effectiveInfo, needsCheck, availText, mustLines, offerText, smsTemplate, brief, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
 } from './lib.js';
 
 const TODAY = '2026-12-13';
@@ -41,8 +41,8 @@ test('단계: 옆길과 배송형', () => {
 
 test('위 칸 숫자 네 개: 발표대기·선정·예약완료·등록완료', () => {
   const mk = (stage, plan = {}) => ({ stage, plan, c: camp() });
-  const count = (...list) => Object.values(tally(list, TODAY)).join(' ');
-  assert.deepEqual(tally([], TODAY), { waiting: 0, selected: 0, booked: 0, done: 0 });
+  const count = (...list) => Object.values(tally(list, TODAY)).map((l) => l.length).join(' ');
+  assert.deepEqual(tally([], TODAY), { waiting: [], selected: [], booked: [], done: [] });
   assert.equal(count(mk('waiting'), mk('waiting'), mk('need_reserve'), mk('sms_sent'), mk('need_receive')), '2 3 0 0');   // 문자만 보낸 것은 아직 선정
   assert.equal(count(mk('waiting'), mk('need_reserve')), '1 1 0 0');
   assert.equal(count(mk('waiting'), mk('confirmed', { visit_at: '2026-12-20T13:00' })), '1 0 1 0');                          // 예약하면 선정 → 예약완료
@@ -122,7 +122,7 @@ test('예약 가능한 때 요약', () => {
   const same = { hours: { weekday: ['19:00', '23:00'], weekend: ['19:00', '23:00'], closed_days: [], min_days_ahead: 0, closed_dates: ['2026-12-19', '2026-12-24'], note: '메모' }, shop: null };
   assert.equal(availText(same), '매일 19:00~23:00\n12월 19일(토)·12월 24일(목) 불가\n메모');
   assert.equal(availText({ hours: null, shop: INFO.shop }), '매일 11:00~19:30\n월 불가\n브레이크 15:00~17:00 제외');
-  assert.equal(availText(null), '시간 안내 없음 (11:00~21:00로 표시)');
+  assert.equal(availText(null), '시간 안내 없음 · 가게에 확인');
 });
 
 test('문자·지도 주소', () => {
@@ -130,7 +130,6 @@ test('문자·지도 주소', () => {
   assert.ok(href.startsWith('sms:01051230210?body='));
   assert.equal(decodeURIComponent(href.split('body=')[1]), '안녕 & 예약?\n둘째 줄 #1');
   assert.ok(!/[\n&#? ]/.test(href.split('body=')[1]));
-  assert.equal(mapHref('서울 종로구 1'), 'https://map.naver.com/p/search/' + encodeURIComponent('서울 종로구 1'));
   assert.deepEqual(phonesIn('*예약번호 : 010-5123-0210 (문자) 02-123-4567'), ['010-5123-0210', '02-123-4567']);
 });
 
@@ -245,4 +244,55 @@ test('날짜를 고르기 전에는 평일·주말 시간을 합쳐서 보임', 
   assert.equal(list.at(-1).t, '20:00');
   assert.equal(list.length, 19);                                  // 겹치는 시간은 한 번만
   assert.ok(list.every((x) => x.state === 'ok'));
+});
+
+test('숫자를 누르면 나오는 목록은 가까운 날짜부터', () => {
+  const it = (cid, stage, dates, visit_at) => ({ c: camp({ cid, dates }), plan: { visit_at }, stage });
+  const t = tally([it('a', 'waiting', { announce: '2026-12-20' }), it('b', 'waiting', { announce: '2026-12-16' }), it('c', 'waiting', {}),
+    it('d', 'need_reserve', { review_end: '2027-01-06' }), it('e', 'need_reserve', { review_end: '2027-01-01' }),
+    it('f', 'confirmed', {}, '2026-12-26T17:00'), it('g', 'confirmed', {}, '2026-12-18T12:00')], TODAY);
+  const ids = (l) => l.map((i) => i.c.cid).join('');
+  assert.deepEqual([ids(t.waiting), ids(t.selected), ids(t.booked)], ['bac', 'ed', 'gf']);
+});
+
+test('목록 카드: 알아야 할 것을 한 장에', () => {
+  const info = { ...INFO, reserve: { ...INFO.reserve, min_people: 2 }, support: '택1 체험권 2인분', menu: null, menu_options: ['곱창', '막창'], menu_prices: { 곱창: 13000 },
+    must: { warn: ['1인 방문 불가'], visit: ['칵테일 1잔 주문'], upload: ['네이버 블로그', '네이버 클립'] }, shoot: ['메뉴판'],
+    write: { min_chars: 1000, min_photos: 15, video: true, min_videos: null, map_link: true, kw_title: 3, kw_body: 3, extra: ['계정 첨부'] } };
+  const b = brief({ c: camp({ offer: '3만원 체험권 (2인 기준)', raw: { address: '서울 동작구 1' } }), plan: {}, stage: 'need_reserve', info });
+  assert.deepEqual(b.red, ['1인 방문 불가']);
+  assert.deepEqual(Object.fromEntries(b.rows), {
+    제공: '택1 체험권 2인분', 인원: '2인 기준 · 2명부터', '메뉴 택1': '곱창 · 13,000원\n막창', '방문 가능': availText(info),
+    '할 일': '칵테일 1잔 주문\n찍기: 메뉴판', '올릴 곳': '네이버 블로그 · 네이버 클립',
+    글: '1,000자 이상 · 사진 15장 이상 · 동영상 · 지도\n키워드 제목 3회 · 본문 3회\n스폰서 배너를 글 맨 위에 (PC에서 복사)\n계정 첨부',
+    '리뷰 마감': '1월 1일(금)', 주소: '서울 동작구 1' });
+});
+
+test('목록 카드: 발표 전·예약한 뒤·정리 안 된 것', () => {
+  const rows = (o) => Object.fromEntries(brief({ plan: {}, info: null, ...o }).rows);
+  const wait = rows({ c: camp({ offer: '상품권 (30만원)', kind: 'delivery', raw: {} }), stage: 'waiting' });
+  assert.deepEqual(wait, { 제공: '상품권 (30만원)', 발표: '12월 11일(금)', '리뷰 마감': '1월 1일(금)' });       // 배송은 방문 시간이 없음
+  const booked = brief({ c: camp(), plan: { visit_at: '2026-12-26T17:00', people: 2 }, info: INFO, stage: 'confirmed' }).rows;
+  assert.deepEqual(booked[0], ['방문일', '12월 26일(토) 17:00 · 2명']);
+  assert.ok(!booked.some(([k]) => k === '방문 가능'));                                                          // 날짜를 잡았으면 언제 되는지는 필요 없음
+});
+
+test('네이버지도: 가게 이름 + 구로 찾고, 안드로이드는 앱이 바로 열림', () => {
+  const c = camp({ title: '[서울 동작] 곱나맛있쭈', raw: { address: '서울 동작구 노량진동 123-11 1층' } });
+  const q = encodeURIComponent('곱나맛있쭈 동작구');
+  assert.equal(mapHref(c, false), `https://map.naver.com/p/search/${q}`);
+  const app = mapHref(c, true);
+  assert.ok(app.startsWith(`intent://search?query=${q}&appname=`) && app.endsWith(';end'));
+  assert.ok(app.includes('#Intent;scheme=nmap;') && app.includes('package=com.nhn.android.nmap;'));
+  assert.ok(app.includes(`S.browser_fallback_url=${encodeURIComponent(mapHref(c, false))};`));                  // 앱이 없으면 웹 지도
+  assert.equal(mapHref(camp({ raw: {} }), true), '');                                                           // 주소가 없으면 단추도 없음
+});
+
+test('점심·저녁으로 나뉜 체험 시간, 주말이 안 되는 곳', () => {
+  const info = { hours: { weekday: ['13:00', '19:30'], weekend: null, gap: ['14:30', '17:30'], closed_days: ['sat', 'sun'] } };
+  assert.equal(availText(info), '평일 13:00~14:30, 17:30~19:30\n토·일 불가');                                  // 안 되는 주말에 시간을 지어내지 않음
+  const ok = slots(info, '2026-12-16', TODAY).list.filter((s) => s.state === 'ok').map((s) => s.t);
+  assert.deepEqual(ok, ['13:00', '13:30', '14:00', '14:30', '17:30', '18:00', '18:30', '19:00', '19:30']);
+  assert.equal(availText({ hours: { weekday: ['13:00', '20:00'] } }), '평일 13:00~20:00\n주말 시간 안내 없음 · 가게에 확인');
+  assert.equal(availText({ shop: { open: '11:00', close: '14:00', closed_days: ['sat', 'sun'] } }), '평일 11:00~14:00\n토·일 불가');
 });

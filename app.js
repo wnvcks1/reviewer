@@ -43,10 +43,15 @@ const listCard = (title, arr) => (arr?.length ? `<section class="card"><h3>${tit
 const rawBox = (title, text, open) => (text ? `<details ${open ? 'open' : ''}><summary>${title}</summary><pre>${esc(text)}</pre></details>` : '');
 const shiftMonth = (ym, d) => { const [y, m] = ym.split('-').map(Number); return L.ymd(new Date(y, m - 1 + d, 1)).slice(0, 7); };
 const link = 'style="text-decoration:none;color:inherit"';
+const BACK = '<button class="icon back" data-act="back" aria-label="뒤로"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4 7 12l8 8"/></svg></button>';
+const TALLY = [['waiting', '발표대기'], ['selected', '선정'], ['booked', '예약완료'], ['done', '등록완료']];
+const ANDROID = /Android/.test(navigator.userAgent);
+/** @param {object} c @returns {string} 네이버 지도 단추 (폰에서는 지도 앱이 바로 열림) */
+const mapBtn = (c) => (L.mapHref(c, ANDROID) ? `<a class="btn primary" href="${esc(L.mapHref(c, ANDROID))}" ${ANDROID ? '' : 'target="_blank" rel="noopener"'}>네이버 지도</a>` : '');
 
 function route() {
   const [page = 'home', site, cid, tab] = location.hash.replace(/^#\//, '').split('/');
-  return { page: page || 'home', key: site ? `${site}/${decodeURIComponent(cid || '')}` : null, tab };
+  return { page: page || 'home', name: site, key: site ? `${site}/${decodeURIComponent(cid || '')}` : null, tab };
 }
 
 /** @param {object} it @returns {string} 그 단계에서 먼저 볼 탭 */
@@ -114,8 +119,7 @@ function homeView() {
       <button class="icon" data-act="sheet" data-sheet="settings" aria-label="설정">⚙</button></header>
     ${alert.level === 'login' ? '<div class="banner red">PC에서 강남맛집 로그인 필요</div>' : ''}
     ${alert.level === 'red' ? '<div class="banner red">PC 수집 실패</div>' : ''}
-    <section class="card count">${[['발표대기', t.waiting], ['선정', t.selected], ['예약완료', t.booked], ['등록완료', t.done]]
-      .map(([name, n]) => `<div><small>${name}</small><b>${n}</b></div>`).join('')}</section>
+    <section class="card count">${TALLY.map(([name, label]) => `<a href="#/tally/${name}"><small>${label}</small><b>${t[name].length}</b></a>`).join('')}</section>
     <p class="sync ${alert.level}">${alert.at ? `수집 ${stamp(alert.at)}` : '수집 기록 없음'}${waitingUp ? ` · 올리는 중 ${waitingUp}` : ''}</p>
     ${legend(Object.keys(EVENT))}
     <h2>오늘 할 일</h2>
@@ -123,6 +127,28 @@ function homeView() {
       <div class="main"><b>${esc(x.text)}</b><span>${esc(x.title)}</span></div><div class="side">›</div></a>`).join('') || '<p class="empty">없음</p>'}
     <h2>다가오는 일정</h2>
     ${up.map(eventRow).join('') || '<p class="empty">없음</p>'}`;
+}
+
+/** 홈 숫자를 누르면 나오는 목록. 위 칸으로 네 목록을 오감 */
+function tallyView(name) {
+  const t = L.tally(items, today());
+  const cur = TALLY.some(([n]) => n === name) ? name : 'waiting';
+  return `<header class="top">${BACK}<h1>${TALLY.find(([n]) => n === cur)[1]}</h1></header>
+    <nav class="seg">${TALLY.map(([n, label]) => `<a class="${n === cur ? 'on' : ''}" href="#/tally/${n}" data-replace>${label} ${t[n].length}</a>`).join('')}</nav>
+    ${t[cur].map((it) => briefCard(it, cur)).join('') || '<p class="empty">없음</p>'}`;
+}
+
+/** 가게 하나를 한 장에. 색은 종류대로(노랑 발표·파랑 방문·빨강 마감) */
+function briefCard(it, list) {
+  const { c, stage, info, plan } = it;
+  const { red, rows } = L.brief(it);
+  const [word, tone, date] = { waiting: ['발표', 'amber', c.dates?.announce], selected: ['마감', 'red', c.dates?.review_end], booked: ['방문', 'blue', plan.visit_at], done: ['', '', null] }[list];
+  const to = href(c, firstTab(it));
+  return `<section class="card brief"><a class="name" href="${to}" ${link}><b>${esc(c.title)}</b>${date ? `<span class="chip ${tone}">${word} ${L.ddayLabel(L.dday(date, today()))}</span>` : ''}</a>
+    ${red.length ? `<ul class="plain">${red.map((x) => `<li class="red">${esc(x)}</li>`).join('')}</ul>` : ''}
+    <dl>${rows.map(([k, v]) => kv(k, v)).join('')}</dl>
+    ${info?.must ? '' : rawBox('안내 원문', c.raw?.guide)}
+    <div class="btns">${mapBtn(c)}<a class="btn" href="${to}">${stage === 'need_reserve' ? '예약 잡기' : '자세히'}</a></div></section>`;
 }
 
 function calView() {
@@ -269,7 +295,7 @@ function writeView(it) {
 function placeView(it) {
   const a = it.c.raw?.address;
   return `<section class="card"><h3>주소</h3><div class="big" style="font-size:17px">${esc(a)}</div>
-    <div class="btns"><a class="btn primary" href="${esc(L.mapHref(a))}" target="_blank" rel="noopener">네이버지도</a>
+    <div class="btns">${mapBtn(it.c)}
     <button class="btn" data-act="copy" data-text="${esc(a)}">복사</button></div></section>`;
 }
 
@@ -306,7 +332,7 @@ function detailView(it, tab) {
   const left = c.dates?.review_end && L.ACTIVE.includes(stage) ? L.dday(c.dates.review_end, today()) : null;
   const cur = TABS[tab] ? tab : firstTab(it);
   const readFail = c.fetch_state === 'read_fail';
-  return `<header class="top"><button class="icon back" data-act="back" aria-label="뒤로"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4 7 12l8 8"/></svg></button><h1>${esc(c.title)}</h1><div class="grow"></div>
+  return `<header class="top">${BACK}<h1>${esc(c.title)}</h1><div class="grow"></div>
       ${c.source === 'manual' ? `<button class="icon" data-act="sheet" data-sheet="manual" data-key="${esc(it.key)}" aria-label="고치기">✎</button>` : ''}</header>
     <div class="chips"><span class="chip ${TONE[stage]}">${L.stageLabel(stage, c.kind)}</span><span class="chip">${esc(siteName(c))}</span><span class="chip">${KIND[c.kind]}</span>
       ${left !== null ? `<span class="chip ${left <= 3 ? 'red' : ''}">마감 ${L.ddayLabel(left)}</span>` : ''}</div>
@@ -356,9 +382,9 @@ function manualSheet(key) {
 function render() {
   ui.dirty = false;
   if (!api.linked()) { root.innerHTML = linkView(); return; }
-  const { page, key, tab } = route();
+  const { page, name, key, tab } = route();
   const it = page === 'c' ? find(key) : null;
-  const body = it ? detailView(it, tab) : page === 'cal' ? calView() : page === 'list' ? listView() : homeView();
+  const body = it ? detailView(it, tab) : page === 'cal' ? calView() : page === 'list' ? listView() : page === 'tally' ? tallyView(name) : homeView();
   const cur = it ? '' : ['cal', 'list'].includes(page) ? page : 'home';
   const bar = cur ? `<nav class="tabbar">${[['home', '홈'], ['cal', '달력'], ['list', '목록']].map(([p, label]) => `<a class="${p === cur ? 'on' : ''}" href="#/${p}"><svg viewBox="0 0 24 24">${ICON[p]}</svg>${label}</a>`).join('')}</nav>` : '';
   const sheet = ui.sheet ? `<div class="sheet-bg" data-act="close"><div class="sheet">${ui.sheet.name === 'settings' ? settingsSheet() : manualSheet(ui.sheet.key)}</div></div>` : '';
@@ -507,6 +533,7 @@ async function demoApi() {
 async function start() {
   api = DEMO ? await demoApi() : createApi({ url: SUPABASE_URL, key: SUPABASE_KEY, storage: localStorage, fetch: (...a) => fetch(...a) });
   document.addEventListener('click', (e) => {
+    if (route().page === 'tally') ui.tallyY = scrollY;
     const tab = e.target.closest('a[data-replace]');      // 상세 탭은 기록을 쌓지 않음 (뒤로 = 목록으로)
     if (tab) {
       e.preventDefault();
@@ -552,7 +579,11 @@ async function start() {
     refresh(true);
   });
   document.addEventListener('focusout', () => setTimeout(() => { if (ui.dirty && !typing()) render(); }, 0));
-  window.addEventListener('hashchange', () => { ui.sheet = null; refresh(); scrollTo(0, 0); });
+  window.addEventListener('hashchange', (e) => {
+    ui.sheet = null;
+    refresh();
+    scrollTo(0, route().page === 'tally' && e.oldURL.includes('#/c/') ? ui.tallyY || 0 : 0);   // 가게를 보고 돌아오면 보던 카드 자리로
+  });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && api.linked()) sync(); });
   window.addEventListener('online', () => { if (api.linked()) sync(); });
   refresh();

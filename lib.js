@@ -88,18 +88,19 @@ export function stageLabel(stage, kind) {
 }
 
 /**
- * 홈 위 칸의 숫자 네 개. 예약하면 선정에서 빠져 예약완료로 가고, 방문 날짜가 지나면 예약완료에서도 빠짐.
+ * 홈 위 칸의 네 목록(숫자 = 목록 길이). 예약하면 선정에서 빠져 예약완료로 가고, 방문 날짜가 지나면 예약완료에서도 빠짐.
  * 떨어진 것·끝난 것은 안 셈.
  * @param {object[]} items itemsOf 결과 @param {string} todayStr
- * @returns {{waiting:number,selected:number,booked:number,done:number}}
+ * @returns {{waiting:object[],selected:object[],booked:object[],done:object[]}} 가까운 날짜부터(날짜가 없으면 맨 뒤)
  */
 export function tally(items, todayStr) {
-  const n = (f) => items.filter(f).length;
+  const pick = (f, date) => items.filter(f).sort((a, b) => (date(a) || '9').localeCompare(date(b) || '9'));
+  const end = (i) => i.c?.dates?.review_end;
   return {
-    waiting: n((i) => i.stage === 'waiting'),
-    selected: n((i) => ['need_reserve', 'sms_sent', 'need_receive'].includes(i.stage)),
-    booked: n((i) => i.stage === 'confirmed' && (i.plan.visit_at || '') >= todayStr),
-    done: n((i) => i.stage === 'done'),
+    waiting: pick((i) => i.stage === 'waiting', (i) => i.c?.dates?.announce),
+    selected: pick((i) => ['need_reserve', 'sms_sent', 'need_receive'].includes(i.stage), end),
+    booked: pick((i) => i.stage === 'confirmed' && (i.plan.visit_at || '') >= todayStr, (i) => i.plan.visit_at),
+    done: pick((i) => i.stage === 'done', end),
   };
 }
 
@@ -176,7 +177,8 @@ export function slots(info, dateStr, todayStr) {
     const last = end <= start ? 24 * 60 - 30 : own ? end : end - 30;   // 자정을 넘겨 닫으면 그날 23:30 까지
     for (let m = start; m <= last; m += 30) times.add(fromMin(m));
   }
-  const state = (t) => (off ? 'off' : (info?.shop?.breaks || []).some(([a, b]) => t >= a && t < b) ? 'break' : 'ok');
+  const gap = info?.hours?.gap;                                         // 점심·저녁으로 나뉜 체험 시간의 사이
+  const state = (t) => (off ? 'off' : gap && t > gap[0] && t < gap[1] ? 'break' : (info?.shop?.breaks || []).some(([a, b]) => t >= a && t < b) ? 'break' : 'ok');
   return { off, list: [...times].sort().map((t) => ({ t, state: state(t) })) };
 }
 
@@ -189,11 +191,14 @@ export function availText(info) {
   const s = info?.shop || {};
   const wd = spanOf(info, false);
   const we = spanOf(info, true);
-  const text = (x) => `${x.span[0]}~${x.span[1]}`;
+  const none = '시간 안내 없음 · 가게에 확인';
+  const text = (x) => (!x.known ? none : x.own && h.gap ? `${x.span[0]}~${h.gap[0]}, ${h.gap[1]}~${x.span[1]}` : `${x.span[0]}~${x.span[1]}`);
   const order = [...DAY_KEYS.slice(1), DAY_KEYS[0]];   // 월요일부터
-  const days = order.filter((d) => (h.closed_days || []).includes(d) || (s.closed_days || []).includes(d)).map((d) => DAY_KO[DAY_KEYS.indexOf(d)]);
+  const shut = order.filter((d) => (h.closed_days || []).includes(d) || (s.closed_days || []).includes(d));
+  const days = shut.map((d) => DAY_KO[DAY_KEYS.indexOf(d)]);
+  const noWeekend = shut.includes('sat') && shut.includes('sun');
   return [
-    !wd.known && !we.known ? '시간 안내 없음 (11:00~21:00로 표시)' : text(wd) === text(we) ? `매일 ${text(wd)}` : `평일 ${text(wd)}\n주말 ${text(we)}`,
+    !wd.known && !we.known ? none : noWeekend ? `평일 ${text(wd)}` : text(wd) === text(we) ? `매일 ${text(wd)}` : `평일 ${text(wd)}\n주말 ${text(we)}`,
     days.length && `${days.join('·')} 불가`,
     ...(s.breaks || []).map((b) => `브레이크 ${b[0]}~${b[1]} 제외`),
     h.min_days_ahead ? `${h.min_days_ahead}일 전까지 예약` : '',
@@ -237,6 +242,43 @@ export function offerText(c, info) {
   return [base, ...[info?.menu, ...(info?.menu_options || [])].filter((x) => x && !base.includes(x))].filter(Boolean).join('\n');
 }
 
+/** @param {object} c @param {object|null} info 정리본 @returns {string} 몇 명 기준인지 ('2인 기준 · 2명부터'). 안내에 없으면 '' */
+export function peopleText(c, info) {
+  const n = /(\d+)\s*인/.exec(c.offer || '') || /(\d+)\s*인\s*기준/.exec(info?.support || '');
+  const min = info?.reserve?.min_people;
+  return [n && `${n[1]}인 기준`, min > 1 && `${min}명부터`].filter(Boolean).join(' · ');
+}
+
+/**
+ * 목록 카드 한 장에 들어갈 내용. 모르는 항목은 줄을 만들지 않음.
+ * @param {{c:object,plan:object,stage:string,info:object|null}} it itemsOf 항목
+ * @returns {{red:string[], rows:[string,string][]}} red = 빨간 제한, rows = [이름, 내용]
+ */
+export function brief({ c, plan, stage, info }) {
+  const w = info?.write || {};
+  const m = info?.must || {};
+  const opts = info?.menu_options || [];
+  const price = (o) => (info.menu_prices?.[o] ? `${o} · ${info.menu_prices[o].toLocaleString()}원` : o);
+  const going = plan.visit_at && ACTIVE.includes(stage);
+  const size = [w.min_chars && `${w.min_chars.toLocaleString()}자 이상`, w.min_photos && `사진 ${w.min_photos}장 이상`,
+    w.min_videos ? `동영상 ${w.min_videos}개 이상` : w.video && '동영상', w.map_link && '지도'].filter(Boolean).join(' · ');
+  const rows = [
+    ['방문일', going && `${fmtDate(plan.visit_at)} ${plan.visit_at.slice(11, 16)} · ${plan.people || 2}명`],
+    ['제공', info?.support || c.offer],
+    ['인원', peopleText(c, info)],
+    [opts.length > 1 ? '메뉴 택1' : '메뉴', opts.length > 1 ? opts.map(price).join('\n') : info?.menu],
+    ['방문 가능', c.kind === 'visit' && info && !going && stage !== 'done' && availText(info)],
+    ['할 일', [...(m.visit || []), (info?.shoot || []).length && `찍기: ${info.shoot.join(' · ')}`].filter(Boolean).join('\n')],
+    ['올릴 곳', (m.upload || []).join(' · ')],
+    ['글', info?.write && [size, (w.kw_title || w.kw_body) && `키워드 ${[w.kw_title && `제목 ${w.kw_title}회`, w.kw_body && `본문 ${w.kw_body}회`].filter(Boolean).join(' · ')}`,
+      c.site === 'gangnam' && '스폰서 배너를 글 맨 위에 (PC에서 복사)', ...(w.extra || [])].filter(Boolean).join('\n')],
+    ['발표', stage === 'waiting' && c.dates?.announce && fmtDate(c.dates.announce)],
+    ['리뷰 마감', stage !== 'done' && c.dates?.review_end && fmtDate(c.dates.review_end)],
+    ['주소', c.raw?.address],
+  ];
+  return { red: m.warn || [], rows: rows.filter(([, v]) => v) };
+}
+
 /** @param {string} tpl @param {object} v @returns {string[]} 양식에 필요한데 아직 안 넣은 내 정보 이름 */
 export function missingSlots(tpl, v) {
   return ['닉네임', '성함', '전화번호'].filter((n) => tpl.includes(`{${n}}`) && !v[SLOT_KEYS[`{${n}}`]]);
@@ -247,9 +289,18 @@ export function smsHref(phone, body) {
   return `sms:${phone.replace(/\D/g, '')}?body=${encodeURIComponent(body)}`;
 }
 
-/** @param {string} address @returns {string} 네이버지도 검색 주소 */
-export function mapHref(address) {
-  return `https://map.naver.com/p/search/${encodeURIComponent(address)}`;
+/**
+ * 네이버지도에서 그 가게를 여는 주소. 가게 이름 + 구(시)로 찾음 — 번지로 찾으면 가게가 아니라 건물이 나옴.
+ * @param {object} c 캠페인 @param {boolean} android 안드로이드면 지도 앱을 바로 열고, 앱이 없으면 웹 지도로 감
+ * @returns {string} 주소를 모르는 캠페인은 ''
+ */
+export function mapHref(c, android) {
+  if (!c.raw?.address) return '';
+  const q = encodeURIComponent(`${c.title.replace(/^(\[[^\]]*\]\s*)+/, '')} ${c.raw.address.split(/\s+/)[1] || ''}`.trim());
+  const web = `https://map.naver.com/p/search/${q}`;
+  if (!android) return web;
+  return `intent://search?query=${q}&appname=${encodeURIComponent('https://wnvcks1.github.io/reviewer/')}#Intent;scheme=nmap;action=android.intent.action.VIEW;`
+    + `category=android.intent.category.BROWSABLE;package=com.nhn.android.nmap;S.browser_fallback_url=${encodeURIComponent(web)};end`;
 }
 
 /** @param {string} text @returns {string[]} 글 속 전화번호 */
