@@ -6,11 +6,12 @@ import * as L from './lib.js';
 const DEMO = new URLSearchParams(location.search).has('demo');
 const SITE = { gangnam: '강남맛집' };
 const KIND = { visit: '방문형', delivery: '배송형', press: '기자단' };
-const TONE = { waiting: '', need_reserve: 'amber', sms_sent: 'sky', confirmed: 'green', visited: 'blue', need_receive: 'sky',
-  submit_requested: 'sky', submit_failed: 'red', done: 'green', dropped: 'mute', ended: 'mute', missed: 'mute' };
+const TONE = { waiting: 'amber', need_reserve: 'green', sms_sent: 'green', confirmed: 'blue', visited: 'red', need_receive: 'sky',
+  submit_requested: 'sky', submit_failed: 'red', done: 'mute', dropped: 'mute', ended: 'mute', missed: 'mute' };
 const STEP = { need_reserve: 0, need_receive: 0, sms_sent: 1, confirmed: 2, visited: 3, submit_requested: 3, submit_failed: 3, done: 4 };
 const SUBMIT = { requested: ['요청됨', 'sky'], submitting: ['제출 중', 'sky'], done: ['완료', 'green'], failed: ['실패', 'red'], check: ['확인 필요', 'amber'] };
-const EVENT = { announce: '발표', visit: '방문', deadline: '마감' };
+const EVENT = { deadline: '제출 마감', visit: '방문', announce: '발표', reserve: '예약 잡기' };   // 색 하나에 뜻 하나
+const legend = (types) => `<div class="legend">${types.map((t) => `<span><i class="d-${t}"></i>${EVENT[t]}</span>`).join('')}</div>`;
 const GROUPS = [['진행 중', L.ACTIVE], ['발표 대기', ['waiting']], ['제출 완료', ['done']], ['끝남', ['dropped', 'ended', 'missed']]];
 const ICON = {
   home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -114,13 +115,13 @@ function homeView() {
     ${alert.level === 'login' ? '<div class="banner red">PC에서 강남맛집 로그인 필요</div>' : ''}
     ${alert.level === 'red' ? '<div class="banner red">PC 수집 실패</div>' : ''}
     <section class="card count ${t.level}">
-      <div><small>진행 중</small><b>${t.active}<span>/3</span></b></div>
-      <div class="pips">${[0, 1, 2].map((i) => `<i class="${i < t.active ? 'on' : ''}"></i>`).join('')}</div>
-      <div class="right"><small>발표 대기</small><b>${t.waiting}</b></div>
+      <div><small>진행 중</small><b>${t.active}<span>건</span></b><small class="cap">${t.active > 3 ? '최대 3건 넘음' : '최대 3건까지'}</small></div>
+      <div class="right"><small>발표 대기</small><b>${t.waiting}<span>건</span></b></div>
     </section>
     <p class="sync ${alert.level}">${alert.at ? `수집 ${stamp(alert.at)}` : '수집 기록 없음'}${waitingUp ? ` · 올리는 중 ${waitingUp}` : ''}</p>
+    ${legend(Object.keys(EVENT))}
     <h2>오늘 할 일</h2>
-    ${list.map((x) => `<a class="row" href="${href(find(x.key).c, x.tab)}" ${link}><i class="bar ${x.level}"></i>
+    ${list.map((x) => `<a class="row" href="${href(find(x.key).c, x.tab)}" ${link}><i class="bar ${x.type}"></i>
       <div class="main"><b>${esc(x.text)}</b><span>${esc(x.title)}</span></div><div class="side">›</div></a>`).join('') || '<p class="empty">없음</p>'}
     <h2>다가오는 일정</h2>
     ${up.map(eventRow).join('') || '<p class="empty">없음</p>'}`;
@@ -142,7 +143,7 @@ function calView() {
       <div class="cal-head"><button class="icon" data-act="month" data-d="-1" aria-label="이전 달">‹</button><b>${y}년 ${m}월</b>
         <button class="icon" data-act="month" data-d="1" aria-label="다음 달">›</button></div>
       <div class="cal">${L.DAY_KO.map((d) => `<div class="dow">${d}</div>`).join('')}${L.monthGrid(y, m).flat().map(cell).join('')}</div>
-      <div class="legend"><span><i class="d-announce"></i>발표</span><span><i class="d-visit"></i>방문</span><span><i class="d-deadline"></i>마감</span></div>
+      ${legend(['deadline', 'visit', 'announce'])}
     </section>
     ${day ? `<h2>${L.fmtDate(day)}</h2>${(ev[day] || []).map((e) => eventRow({ ...e, date: day })).join('') || '<p class="empty">없음</p>'}` : ''}`;
 }

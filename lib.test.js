@@ -51,7 +51,7 @@ test('진행 중 3건 세기', () => {
   const manual = (needs) => camp({ site: 'manual', source: 'manual', raw: { needs_review: needs } });
   assert.equal(tally([...two, mk('need_reserve', manual(true))]).active, 3);
   assert.equal(tally([...two, mk('need_reserve', manual(false))]).active, 2);
-  assert.equal(tally([...two, mk('visited'), mk('waiting')]).level, 'yellow');       // 진행 3 + 대기 2
+  assert.equal(tally([...two, mk('visited'), mk('waiting')]).level, 'ok');           // 발표 대기는 몇 건이든 경고 아님
   assert.equal(tally([...two, mk('visited'), mk('sms_sent')]).level, 'red');         // 4번째 선정
 });
 
@@ -209,6 +209,7 @@ test('오늘 할 일과 달력', () => {
   const items = itemsOf(st);
   const list = todos(items, TODAY).map((t) => `${t.key}:${t.kind}`);
   assert.deepEqual(list, ['gangnam/3:submit', 'gangnam/2:due', 'gangnam/2:visit', 'gangnam/1:check', 'gangnam/1:reserve']);
+  assert.deepEqual(todos(items, TODAY).map((t) => t.type), ['deadline', 'deadline', 'visit', 'etc', 'reserve']);   // 색은 종류로만 정함
   const ev = calendarEvents(items);
   assert.deepEqual(ev['2026-12-14'].map((e) => e.type), ['visit']);
   assert.deepEqual(ev['2026-12-15'].map((e) => e.type), ['deadline']);

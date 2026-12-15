@@ -90,13 +90,13 @@ export function stageLabel(stage, kind) {
 /**
  * 진행 중·발표 대기 건수와 경고 수준.
  * @param {{stage:string,c:object}[]} items
- * @returns {{active:number,waiting:number,level:'ok'|'yellow'|'red'}}
+ * @returns {{active:number,waiting:number,level:'ok'|'red'}} 진행 중이 3건을 넘으면 red
  */
 export function tally(items) {
   const counted = (i) => ACTIVE.includes(i.stage) && !(i.c.source === 'manual' && i.c.raw?.needs_review === false);
   const active = items.filter(counted).length;
   const waiting = items.filter((i) => i.stage === 'waiting').length;
-  return { active, waiting, level: active > 3 ? 'red' : active + waiting > 3 ? 'yellow' : 'ok' };
+  return { active, waiting, level: active > 3 ? 'red' : 'ok' };
 }
 
 /**
@@ -283,22 +283,22 @@ export function itemsOf(st) {
 /**
  * 홈의 '오늘 할 일'.
  * @param {object[]} items itemsOf 결과 @param {string} todayStr
- * @returns {{key:string,kind:string,level:'red'|'yellow'|'blue',text:string,tab:string}[]} 급한 순
+ * @returns {{key:string,kind:string,type:'deadline'|'visit'|'reserve'|'etc',text:string,tab:string}[]} 급한 순. type = 색(달력 일정과 같은 뜻)
  */
 export function todos(items, todayStr) {
   const out = [];
   for (const { key, c, plan, stage } of items) {
     if (!ACTIVE.includes(stage)) continue;
-    const add = (kind, level, text, tab) => out.push({ key, kind, level, text, tab, title: c.title });
-    if (stage === 'submit_failed') add('submit', 'red', '제출 확인', 'submit');
-    if (c.fetch_state === 'read_fail') add('read', 'red', '읽기 실패', 'visit');
+    const add = (kind, type, text, tab) => out.push({ key, kind, type, text, tab, title: c.title });
+    if (stage === 'submit_failed') add('submit', 'deadline', '제출 확인', 'submit');
+    if (c.fetch_state === 'read_fail') add('read', 'etc', '읽기 실패', 'visit');
     const left = c.dates?.review_end ? dday(c.dates.review_end, todayStr) : null;
-    if (left !== null && left <= 3 && stage !== 'submit_requested') add('due', left <= 1 ? 'red' : 'yellow', `마감 ${ddayLabel(left)}`, 'submit');
+    if (left !== null && left <= 3 && stage !== 'submit_requested') add('due', 'deadline', `마감 ${ddayLabel(left)}`, 'submit');
     const visit = plan.visit_at && !plan.visited ? dday(plan.visit_at, todayStr) : null;
-    if (visit === 0 || visit === 1) add('visit', 'blue', `${visit ? '내일' : '오늘'} 방문 ${plan.visit_at.slice(11, 16)}`, 'visit');
-    if (needsCheck(c, plan) && c.fetch_state !== 'read_fail') add('check', 'yellow', '확인할 것', 'check');
-    if (stage === 'need_reserve') add('reserve', 'yellow', '예약 잡기', 'reserve');
-    if (stage === 'visited') add('write', 'blue', '글 쓰고 제출', 'submit');
+    if (visit === 0 || visit === 1) add('visit', 'visit', `${visit ? '내일' : '오늘'} 방문 ${plan.visit_at.slice(11, 16)}`, 'visit');
+    if (needsCheck(c, plan) && c.fetch_state !== 'read_fail') add('check', 'etc', '확인할 것', 'check');
+    if (stage === 'need_reserve') add('reserve', 'reserve', '예약 잡기', 'reserve');
+    if (stage === 'visited') add('write', 'deadline', '글 쓰고 제출', 'submit');
   }
   const order = ['submit', 'read', 'due', 'visit', 'check', 'reserve', 'write'];
   return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
