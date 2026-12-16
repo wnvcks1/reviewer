@@ -226,10 +226,12 @@ export function fillTemplate(tpl, v) {
 /**
  * 예약 문자 양식. 위아래 말은 정해 준 글로 늘 같고(글자를 고치지 말 것), 가운데만 공고가 준 양식(없으면 기본 양식).
  * 고를 메뉴가 둘 이상이면 가운데 양식에 메뉴 칸이 꼭 있게 함.
- * @param {object|null} info 정리본 @param {string} [site] 사이트 이름(모르면 비움) @returns {string}
+ * @param {object|null} info 정리본 @param {string} [site] 사이트 이름(모르면 비움)
+ * @param {string} [picked] 선정된 날(발표일). 양식에 '○월 ○일에 선정된' 칸이 있으면 채움 @returns {string}
  */
-export function smsTemplate(info, site) {
+export function smsTemplate(info, site, picked) {
   let form = info?.reserve?.template || '성함: {성함}\n방문날짜: {월}월 {일}일({요일})\n방문시간: {시}시 {분}분\n인원: {인원}';
+  if (picked) form = form.replace(/(\{날짜\}|[○〇_]+\s*월\s*[○〇_]+\s*일)(?=에?\s*선정)/, `${Number(picked.slice(5, 7))}월 ${Number(picked.slice(8, 10))}일`);
   if ((info?.menu_options || []).length > 1 && !form.includes('{메뉴}')) form += form.includes('/') && !form.includes('\n') ? '/{메뉴}' : '\n메뉴: {메뉴}';
   return `안녕하세요. 네이버 블로거 ${info?.reserve?.nick || '{닉네임}'}라고 합니다. ${site ? `${site} ` : ''}체험단에 선정해주신거에 감사드립니다.\n예약 필수라 하여 연락드립니다.\n\n${form}\n\n예약이 가능할까요?`;
 }

@@ -35,7 +35,7 @@ const stamp = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${
 const href = (c, tab) => `#/c/${c.site}/${encodeURIComponent(c.cid)}/${tab}`;
 const find = (key) => items.find((i) => i.key === key);
 const siteName = (c) => (c.site === 'manual' ? c.raw?.site_name || '직접 추가' : SITE[c.site] || c.site);
-const smsTpl = ({ c, info }) => L.smsTemplate(info, c.site === 'manual' ? c.raw?.site_name : siteName(c));
+const smsTpl = ({ c, info }) => L.smsTemplate(info, c.site === 'manual' ? c.raw?.site_name : siteName(c), c.dates?.announce);
 const safeUrl = (u) => (/^https:\/\//.test(u || '') ? u : '');
 const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
 const METHOD = { sms: '문자', call: '전화', visit: '예약 없이 방문', none: '없음' };
