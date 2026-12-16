@@ -262,8 +262,8 @@ function reserveView(it) {
     <section class="card" data-part="빈칸"><h3>${bySms ? '보낼 문자' : '예약 내용'}</h3>
       ${miss.length ? `<button class="banner amber" data-act="sheet" data-sheet="settings">설정에 ${miss.join('·')} 넣기 ›</button>` : ''}
       <textarea rows="${body.split('\n').length + 3}" data-body="${k}">${esc(body)}</textarea>
-      <div class="btns">${bySms ? `<a class="btn primary ${wait}" data-sms data-need="${need}" href="${esc(L.smsHref(phone, body))}">문자 보내기</a>` : ''}
-        <button class="btn ${wait}" data-act="copybody" data-need="${need}">복사</button></div>
+      <div class="btns">${bySms ? `<a class="btn primary ${wait}" data-sms data-keep="${k}" data-need="${need}" href="${esc(L.smsHref(phone, body))}">문자 보내기</a>` : ''}
+        <button class="btn ${wait}" data-act="copybody" data-keep="${k}" data-need="${need}">복사</button></div>
       <div class="btns"><button class="btn dark ${wait}" data-act="booked" data-need="${need}" data-key="${k}" data-mode="${bySms ? 'sent' : 'confirmed'}">${bySms ? '보냈음' : '예약 잡았음'}</button></div>
     </section>`;
 }
@@ -549,6 +549,11 @@ async function start() {
       toast(need === '빈칸' ? `${L.BLANK} 칸 채우기` : `${need} 고르기`);
       document.querySelector(`[data-part="${need}"]`).scrollIntoView({ block: 'center' });
       return;
+    }
+    const keep = e.target.closest('[data-keep]')?.dataset.keep;
+    if (keep) {                                           // 문자를 가져가면 고른 날짜를 적어 둠 → [보냈음]을 안 눌러도 가게 답장으로 확정됨
+      const p = ui.pick[keep];
+      setTimeout(() => savePlan(keep, { visit_at: `${p.date}T${p.time}`, people: p.people }));   // 문자 앱이 열린 다음에 화면을 다시 그림
     }
     const el = e.target.closest('[data-act]');
     if (!el || (el.classList.contains('sheet-bg') && e.target !== el)) return;   // 시트 안쪽을 눌러서는 안 닫힘
