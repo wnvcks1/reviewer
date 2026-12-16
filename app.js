@@ -35,6 +35,7 @@ const stamp = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${
 const href = (c, tab) => `#/c/${c.site}/${encodeURIComponent(c.cid)}/${tab}`;
 const find = (key) => items.find((i) => i.key === key);
 const siteName = (c) => (c.site === 'manual' ? c.raw?.site_name || '직접 추가' : SITE[c.site] || c.site);
+const smsTpl = ({ c, info }) => L.smsTemplate(info, c.site === 'manual' ? c.raw?.site_name : siteName(c));
 const safeUrl = (u) => (/^https:\/\//.test(u || '') ? u : '');
 const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
 const METHOD = { sms: '문자', call: '전화', visit: '예약 없이 방문', none: '없음' };
@@ -196,7 +197,7 @@ function listView() {
 function draft(it) {
   const p = ui.pick[it.key];
   const opts = it.info?.menu_options || [];
-  const auto = L.fillTemplate(L.smsTemplate(it.info, siteName(it.c)), { ...api.profile(), date: p.date, time: p.time, people: p.people, menu: p.menu ?? (opts.length === 1 ? opts[0] : '') });
+  const auto = L.fillTemplate(smsTpl(it), { ...api.profile(), date: p.date, time: p.time, people: p.people, menu: p.menu ?? (opts.length === 1 ? opts[0] : '') });
   const body = p.body ?? auto + (p.tail || '');
   const need = !p.date ? '날짜' : !p.time ? '시간' : opts.length > 1 && !p.menu ? '메뉴' : body.includes(L.BLANK) ? '빈칸' : '';
   return { auto, body, need };
@@ -242,7 +243,7 @@ function reserveView(it) {
   };
   const sl = L.slots(info, p.date, today()).list.filter((s) => s.state === 'ok');
   const { body, need } = draft(it);
-  const miss = L.missingSlots(L.smsTemplate(info, siteName(c)), api.profile());
+  const miss = L.missingSlots(smsTpl(it), api.profile());
   const wait = need ? 'wait' : '';
   const bySms = phone && r.method !== 'call' && r.method !== 'visit';
   return `${head}
@@ -260,7 +261,7 @@ function reserveView(it) {
       data-act="menu" data-key="${k}" data-v="${esc(o)}"><span>${esc(o)}</span>${info.menu_prices?.[o] ? `<span class="won">${info.menu_prices[o].toLocaleString()}원</span>` : ''}</button>`).join('')}</div></section>` : ''}
     <section class="card" data-part="빈칸"><h3>${bySms ? '보낼 문자' : '예약 내용'}</h3>
       ${miss.length ? `<button class="banner amber" data-act="sheet" data-sheet="settings">설정에 ${miss.join('·')} 넣기 ›</button>` : ''}
-      <textarea rows="${Math.min(18, body.split('\n').length + 1)}" data-body="${k}">${esc(body)}</textarea>
+      <textarea rows="${body.split('\n').length + 3}" data-body="${k}">${esc(body)}</textarea>
       <div class="btns">${bySms ? `<a class="btn primary ${wait}" data-sms data-need="${need}" href="${esc(L.smsHref(phone, body))}">문자 보내기</a>` : ''}
         <button class="btn ${wait}" data-act="copybody" data-need="${need}">복사</button></div>
       <div class="btns"><button class="btn dark ${wait}" data-act="booked" data-need="${need}" data-key="${k}" data-mode="${bySms ? 'sent' : 'confirmed'}">${bySms ? '보냈음' : '예약 잡았음'}</button></div>

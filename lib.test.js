@@ -114,6 +114,7 @@ test('양식 채우기: 한 줄형·여러 줄형', () => {
   const parts = '성함: {성함}|방문날짜: {월}월 {일}일|방문시간: {시}시 {분}분|인원: {인원}';   // 숫자만 채우는 양식
   assert.equal(fillTemplate(parts, { ...v, date: '2026-12-05', time: '19:00' }), '성함: 홍길동|방문날짜: 12월 5일|방문시간: 19시 00분|인원: 2명');
   assert.equal(fillTemplate(parts, {}), '성함: __|방문날짜: __월 __일|방문시간: __시 __분|인원: __');
+  assert.equal(fillTemplate('{월}월 {일}일({요일})', { date: '2026-12-05' }), '12월 5일(토)');
   assert.deepEqual(missingSlots(INFO.reserve.template, { name: '' }), ['성함']);
 });
 
@@ -170,10 +171,26 @@ test('문자 양식: 메뉴 칸', () => {
   assert.equal(fillTemplate('{성함}/{메뉴}', v), '홍길동/__');   // 아직 안 고른 칸은 빈칸 표시
 });
 
-test('공고에 양식이 없을 때 쓰는 양식', () => {
-  const v = { name: '홍길동', date: '2026-12-05', time: '19:30', people: 2, menu: '곱창' };
-  assert.equal(fillTemplate(smsTemplate(null, '강남맛집'), v), '강남맛집 체험단 예약\n성함: 홍길동\n방문날짜: 12월 5일(토)\n방문시간: 19시 30분\n인원: 2명');
-  assert.ok(fillTemplate(smsTemplate({ menu_options: ['곱창', '알곱창'] }, '강남맛집'), v).endsWith('인원: 2명\n메뉴: 곱창'));
+const HEAD = '안녕하세요. 네이버 블로거 길동이라고 합니다. 강남맛집 체험단에 선정해주신거에 감사드립니다.\n예약 필수라 하여 연락드립니다.\n\n';
+const TAIL = '\n\n예약이 가능할까요?';
+
+test('예약 문자: 위아래 말은 늘 같고 가운데 양식만 가게마다 다름', () => {
+  const v = { name: '홍길동', nick: '길동이', date: '2026-12-05', time: '19:00', people: 2, menu: '곱창' };
+  const of = (info) => fillTemplate(smsTemplate(info, '강남맛집'), v);
+  const basic = '성함: 홍길동\n방문날짜: 12월 5일(토)\n방문시간: 19시 00분\n인원: 2명';
+  assert.equal(of(null), HEAD + basic + TAIL);                                               // 공고에 양식이 없으면 기본 양식
+  assert.equal(of({ menu_options: ['곱창', '알곱창'] }), `${HEAD}${basic}\n메뉴: 곱창${TAIL}`);   // 메뉴 칸은 양식 끝에, 맺음말 앞
+  assert.equal(of({ reserve: { template: '강남맛집/가게/{성함}/{인원}' } }), `${HEAD}강남맛집/가게/홍길동/2명${TAIL}`);
+  assert.equal(fillTemplate(smsTemplate(null, '강남맛집'), { name: '홍길동', nick: '길동이', people: 2 }),
+    `${HEAD}성함: 홍길동\n방문날짜: __월 __일(__)\n방문시간: __시 __분\n인원: 2명${TAIL}`);          // 고르기 전
+});
+
+test('예약 문자: 닉네임은 PC 가 넣어 준 것이 먼저, 없으면 설정 값', () => {
+  const info = { reserve: { template: null, nick: '사이트별명이' } };
+  assert.ok(fillTemplate(smsTemplate(info, '강남맛집'), { nick: '길동이' }).startsWith('안녕하세요. 네이버 블로거 사이트별명이라고 합니다.'));
+  assert.deepEqual(missingSlots(smsTemplate(info, '강남맛집'), { name: '홍길동' }), []);
+  assert.deepEqual(missingSlots(smsTemplate(null, '강남맛집'), { name: '홍길동' }), ['닉네임']);
+  assert.ok(smsTemplate(null, '').includes('합니다. 체험단에 선정해주신거에'));                    // 사이트 이름을 안 적은 손 추가 캠페인
 });
 
 test('제공은 한 덩어리로, 같은 말은 한 번만', () => {
@@ -230,7 +247,7 @@ test('마지막 수집 표시', () => {
 });
 
 test('고를 메뉴가 있으면 문자 양식에 메뉴 칸이 항상 있음', () => {
-  const of = (template, menu_options) => smsTemplate({ reserve: { template }, menu_options }, '강남맛집');
+  const of = (template, menu_options) => smsTemplate({ reserve: { template }, menu_options }, '강남맛집').split('\n\n').slice(1, -1).join('\n\n');
   assert.equal(of('가게/{성함}/{인원}', ['A', 'B']), '가게/{성함}/{인원}/{메뉴}');
   assert.equal(of('성함: {성함}\n인원: {인원}', ['A', 'B']), '성함: {성함}\n인원: {인원}\n메뉴: {메뉴}');
   assert.equal(of('{메뉴}/{성함}', ['A', 'B']), '{메뉴}/{성함}');

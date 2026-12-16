@@ -5,7 +5,7 @@ export const ACTIVE = ['need_reserve', 'sms_sent', 'confirmed', 'visited', 'need
 export const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
 const SLOT_KEYS = { '{닉네임}': 'nick', '{성함}': 'name', '{전화번호}': 'phone', '{날짜}': 'date', '{시간}': 'time', '{인원}': 'people',
-  '{월}': 'month', '{일}': 'day', '{시}': 'hour', '{분}': 'minute', '{메뉴}': 'menu' };
+  '{월}': 'month', '{일}': 'day', '{시}': 'hour', '{분}': 'minute', '{요일}': 'dow', '{메뉴}': 'menu' };
 
 /** @param {{site:string,cid:string}} c @returns {string} 캠페인 열쇠 */
 export const keyOf = (c) => `${c.site}/${c.cid}`;
@@ -212,25 +212,26 @@ export const BLANK = '__';
 
 /**
  * 예약 양식의 빈칸을 채움. 아직 안 고른 칸은 __ 로 남기고, 줄바꿈과 나머지 글자는 그대로 둠.
- * @param {string} tpl {닉네임} {성함} {전화번호} {날짜} {시간} {인원} 이 든 양식. {월} {일} {시} {분} 은 숫자만 채움
+ * @param {string} tpl {닉네임} {성함} {전화번호} {날짜} {시간} {인원} 이 든 양식. {월} {일} {시} {분} 은 숫자만, {요일} 은 한 글자만 채움
  * @param {{name?:string,phone?:string,nick?:string,date?:string,time?:string,people?:number,menu?:string}} v
  * @returns {string}
  */
 export function fillTemplate(tpl, v) {
   const text = { ...v, date: v.date && fmtDate(v.date), time: v.time && fmtTime(v.time), people: v.people && `${v.people}명`,
-    month: v.date && String(Number(v.date.slice(5, 7))), day: v.date && String(Number(v.date.slice(8, 10))),
+    dow: v.date && DAY_KO[toDate(v.date).getDay()], month: v.date && String(Number(v.date.slice(5, 7))), day: v.date && String(Number(v.date.slice(8, 10))),
     hour: v.time && String(Number(v.time.slice(0, 2))), minute: v.time && v.time.slice(3, 5) };
   return tpl.replace(/\{[^{}]*\}/g, (m) => (m in SLOT_KEYS ? text[SLOT_KEYS[m]] || BLANK : m));
 }
 
 /**
- * 예약 문자 양식. 공고가 준 양식을 쓰고, 없으면 기본 양식. 고를 메뉴가 둘 이상이면 메뉴 칸이 꼭 있게 함.
- * @param {object|null} info 정리본 @param {string} site 사이트 이름 @returns {string}
+ * 예약 문자 양식. 위아래 말은 정해 준 글로 늘 같고(글자를 고치지 말 것), 가운데만 공고가 준 양식(없으면 기본 양식).
+ * 고를 메뉴가 둘 이상이면 가운데 양식에 메뉴 칸이 꼭 있게 함.
+ * @param {object|null} info 정리본 @param {string} [site] 사이트 이름(모르면 비움) @returns {string}
  */
 export function smsTemplate(info, site) {
-  const tpl = info?.reserve?.template || `${site} 체험단 예약\n성함: {성함}\n방문날짜: {날짜}\n방문시간: {시간}\n인원: {인원}`;
-  if ((info?.menu_options || []).length < 2 || tpl.includes('{메뉴}')) return tpl;
-  return tpl + (tpl.includes('/') && !tpl.includes('\n') ? '/{메뉴}' : '\n메뉴: {메뉴}');
+  let form = info?.reserve?.template || '성함: {성함}\n방문날짜: {월}월 {일}일({요일})\n방문시간: {시}시 {분}분\n인원: {인원}';
+  if ((info?.menu_options || []).length > 1 && !form.includes('{메뉴}')) form += form.includes('/') && !form.includes('\n') ? '/{메뉴}' : '\n메뉴: {메뉴}';
+  return `안녕하세요. 네이버 블로거 ${info?.reserve?.nick || '{닉네임}'}라고 합니다. ${site ? `${site} ` : ''}체험단에 선정해주신거에 감사드립니다.\n예약 필수라 하여 연락드립니다.\n\n${form}\n\n예약이 가능할까요?`;
 }
 
 /**
