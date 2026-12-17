@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   stageOf, tally, slots, dayOff, fillTemplate, missingSlots, smsHref, mapHref, dday, ddayLabel, fmtDate, fmtTime,
-  effectiveInfo, needsCheck, availText, mustLines, offerText, smsTemplate, brief, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
+  effectiveInfo, needsCheck, availText, mustLines, uploadTo, siteHref, offerText, smsTemplate, brief, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
 } from './lib.js';
 
 const TODAY = '2026-12-13';
@@ -280,7 +280,7 @@ test('목록 카드: 알아야 할 것을 한 장에', () => {
   assert.deepEqual(b.red, ['1인 방문 불가']);
   assert.deepEqual(Object.fromEntries(b.rows), {
     제공: '택1 체험권 2인분', 인원: '2인 기준 · 2명부터', '메뉴 택1': '곱창 · 13,000원\n막창', '방문 가능': availText(info),
-    '할 일': '칵테일 1잔 주문\n찍기: 메뉴판', '올릴 곳': '네이버 블로그 · 네이버 클립',
+    '할 일': '칵테일 1잔 주문\n찍기: 메뉴판', '올릴 곳': '네이버 블로그 · 네이버 클립 · 당근 스토리',
     글: '1,000자 이상 · 사진 15장 이상 · 동영상 · 지도\n키워드 제목 3회 · 본문 3회\n스폰서 배너를 글 맨 위에 (PC에서 복사)\n계정 첨부',
     '리뷰 마감': '1월 1일(금)', 주소: '서울 동작구 1' });
 });
@@ -292,6 +292,24 @@ test('목록 카드: 발표 전·예약한 뒤·정리 안 된 것', () => {
   const booked = brief({ c: camp(), plan: { visit_at: '2026-12-26T17:00', people: 2 }, info: INFO, stage: 'confirmed' }).rows;
   assert.deepEqual(booked[0], ['방문일', '12월 26일(토) 17:00 · 2명']);
   assert.ok(!booked.some(([k]) => k === '방문 가능'));                                                          // 날짜를 잡았으면 언제 되는지는 필요 없음
+});
+
+test('올릴 곳: 신청할 때 쓴 곳까지 같이', () => {
+  const info = (upload) => ({ must: { upload } });
+  const c = (raw, o) => camp({ source: 'collector', channel: 'Blog', raw, ...o });
+  assert.deepEqual(uploadTo(c({ channels: ['네이버 클립', '당근 스토리'] }), info(['네이버 블로그', '네이버 클립'])), ['네이버 블로그', '네이버 클립', '당근 스토리']);
+  assert.deepEqual(uploadTo(c({ channels: [] }), info(['네이버 블로그'])), ['네이버 블로그']);                           // 신청 글에 블로그만 쓴 곳
+  assert.deepEqual(uploadTo(c({}), null), ['네이버 블로그', '네이버 클립', '당근 스토리']);                              // 신청 글을 못 읽었으면 늘 쓰는 곳
+  assert.deepEqual(uploadTo(c({}, { kind: 'delivery' }), null), ['네이버 블로그']);
+  assert.deepEqual(uploadTo(camp({ source: 'manual', raw: {} }), null), []);
+});
+
+test('자세히: 강남맛집은 로그인 확인을 거쳐 그 캠페인으로', () => {
+  const url = 'https://xn--939au0g4vj8sq.net/cp/?id=2383360';
+  assert.equal(siteHref(camp({ url })), `https://xn--939au0g4vj8sq.net/bbs/login.php?url=${encodeURIComponent(url)}`);
+  assert.equal(siteHref(camp({ site: 'manual', url: 'https://example.com/a' })), 'https://example.com/a');
+  assert.equal(siteHref(camp({ url: 'javascript:alert(1)' })), '');
+  assert.equal(siteHref(camp({ url: null })), '');
 });
 
 test('네이버지도: 가게 이름 + 구로 찾고, 안드로이드는 앱이 바로 열림', () => {

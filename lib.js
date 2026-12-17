@@ -112,15 +112,37 @@ export function effectiveInfo(c) {
   return c.info || null;
 }
 
+/** 신청할 때 늘 같이 쓰는 곳 (Chan 2026-12-17) */
+const USUAL = ['네이버 클립', '당근 스토리'];
+
+/**
+ * 올릴 곳 = 안내문이 시킨 곳 + 내가 신청 글에 쓴 곳. PC 가 신청 글을 못 읽은 방문형은 늘 쓰는 곳으로 채움.
+ * @param {object} c 캠페인 @param {object|null} info 정리본 @returns {string[]}
+ */
+export function uploadTo(c, info) {
+  const mine = c.raw?.channels ?? (c.source === 'collector' && c.kind === 'visit' ? USUAL : []);
+  return [...new Set([c.channel === 'Blog' && '네이버 블로그', ...(info?.must?.upload || []), ...mine].filter(Boolean))];
+}
+
+/**
+ * 캠페인 페이지 주소. 강남맛집은 로그인 주소를 거침 — 자동로그인이 켜져 있으면 바로 캠페인으로 넘어가고, 풀렸으면 로그인한 뒤 캠페인으로 감.
+ * @param {object} c 캠페인 @returns {string} 주소가 없으면 ''
+ */
+export function siteHref(c) {
+  if (!/^https:\/\//.test(c.url || '')) return '';
+  return c.site === 'gangnam' ? `${new URL(c.url).origin}/bbs/login.php?url=${encodeURIComponent(c.url)}` : c.url;
+}
+
 /**
  * 예약 화면 맨 위 '필수사항'. 글 쓰는 법(키워드·글자 수)은 글 탭에만 둠.
- * @param {object|null} info 정리본 @returns {{red:string[], plain:string[]}} red = 빨간 글씨로 보일 제한
+ * @param {object|null} info 정리본 @param {object} [c] 캠페인 @returns {{red:string[], plain:string[]}} red = 빨간 글씨로 보일 제한
  */
-export function mustLines(info) {
+export function mustLines(info, c = {}) {
   const m = info?.must || {};
   const w = info?.write || {};
   const media = [w.min_photos && `사진 ${w.min_photos}장 이상`, w.min_videos ? `동영상 ${w.min_videos}개 이상` : w.video && '동영상'].filter(Boolean).join(' · ');
-  return { red: m.warn || [], plain: [...(m.visit || []), (m.upload || []).length && `올릴 곳: ${m.upload.join(' · ')}`, media].filter(Boolean) };
+  const to = uploadTo(c, info);
+  return { red: m.warn || [], plain: [...(m.visit || []), to.length && `올릴 곳: ${to.join(' · ')}`, media].filter(Boolean) };
 }
 
 /** @param {object} c @param {object} [plan] @returns {boolean} PC 가 날짜를 못 믿겠다고 한 것을 내가 아직 안 봤는지 (정리본 자체는 확인받지 않음) */
@@ -272,7 +294,7 @@ export function brief({ c, plan, stage, info }) {
     [opts.length > 1 ? '메뉴 택1' : '메뉴', opts.length > 1 ? opts.map(price).join('\n') : info?.menu],
     ['방문 가능', c.kind === 'visit' && info && !going && stage !== 'done' && availText(info)],
     ['할 일', [...(m.visit || []), (info?.shoot || []).length && `찍기: ${info.shoot.join(' · ')}`].filter(Boolean).join('\n')],
-    ['올릴 곳', (m.upload || []).join(' · ')],
+    ['올릴 곳', uploadTo(c, info).join(' · ')],
     ['글', info?.write && [size, (w.kw_title || w.kw_body) && `키워드 ${[w.kw_title && `제목 ${w.kw_title}회`, w.kw_body && `본문 ${w.kw_body}회`].filter(Boolean).join(' · ')}`,
       c.site === 'gangnam' && '스폰서 배너를 글 맨 위에 (PC에서 복사)', ...(w.extra || [])].filter(Boolean).join('\n')],
     ['발표', stage === 'waiting' && c.dates?.announce && fmtDate(c.dates.announce)],

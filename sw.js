@@ -1,6 +1,6 @@
 /* 오프라인 캐시. 앱 파일은 캐시로 바로 띄우고 뒤에서 새 버전을 받아 둠(다음에 열 때 반영).
    VERSION 을 올리면 옛 캐시를 지움. Supabase 요청(다른 주소)은 건드리지 않음. */
-const VERSION = 'v14';
+const VERSION = 'v15';
 const CACHE = `reviewer-${VERSION}`;
 const SHELL = ['./', './index.html', './app.js', './lib.js', './api.js', './config.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 

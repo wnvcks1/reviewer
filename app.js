@@ -36,7 +36,6 @@ const href = (c, tab) => `#/c/${c.site}/${encodeURIComponent(c.cid)}/${tab}`;
 const find = (key) => items.find((i) => i.key === key);
 const siteName = (c) => (c.site === 'manual' ? c.raw?.site_name || '직접 추가' : SITE[c.site] || c.site);
 const smsTpl = ({ c, info }) => L.smsTemplate(info, c.site === 'manual' ? c.raw?.site_name : siteName(c), c.dates?.announce);
-const safeUrl = (u) => (/^https:\/\//.test(u || '') ? u : '');
 const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
 const METHOD = { sms: '문자', call: '전화', visit: '예약 없이 방문', none: '없음' };
 const kv = (k, v) => (v ? `<div class="kv"><dt>${k}</dt><dd>${esc(v)}</dd></div>` : '');
@@ -47,6 +46,10 @@ const link = 'style="text-decoration:none;color:inherit"';
 const BACK = '<button class="icon back" data-act="back" aria-label="뒤로"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4 7 12l8 8"/></svg></button>';
 const TALLY = [['waiting', '발표대기'], ['selected', '선정'], ['booked', '예약완료'], ['done', '등록완료']];
 const ANDROID = /Android/.test(navigator.userAgent);
+/** @param {object} c @param {string} word @returns {string} 사이트의 캠페인 페이지를 여는 단추 ('' = 주소 없음) */
+const siteBtn = (c, word) => (L.siteHref(c) ? `<a class="btn" href="${esc(L.siteHref(c))}" target="_blank" rel="noopener">${word}</a>` : '');
+/** @param {object} plan @returns {string} 방문일 줄. 날짜·시간·인원을 색으로 갈라 바로 보이게 */
+const visitRow = (plan) => `<div class="kv visit"><dt>방문일</dt><dd><span class="v-date">${L.fmtDate(plan.visit_at)}</span><span class="v-time">${plan.visit_at.slice(11, 16)}</span><span class="v-people">${plan.people || 2}명</span></dd></div>`;
 /** @param {object} c @returns {string} 네이버 지도 단추 (폰에서는 지도 앱이 바로 열림) */
 const mapBtn = (c) => (L.mapHref(c, ANDROID) ? `<a class="btn primary" href="${esc(L.mapHref(c, ANDROID))}" ${ANDROID ? '' : 'target="_blank" rel="noopener"'}>네이버 지도</a>` : '');
 
@@ -145,11 +148,11 @@ function briefCard(it, list) {
   const { red, rows } = L.brief(it);
   const [word, tone, date] = { waiting: ['발표', 'amber', c.dates?.announce], selected: ['마감', 'red', c.dates?.review_end], booked: ['방문', 'blue', plan.visit_at], done: ['', '', null] }[list];
   const to = href(c, firstTab(it));
-  return `<section class="card brief"><a class="name" href="${to}" ${link}><b>${esc(c.title)}</b>${date ? `<span class="chip ${tone}">${word} ${L.ddayLabel(L.dday(date, today()))}</span>` : ''}</a>
+  return `<section class="card brief"><a class="name" href="${to}" ${link}><b>${esc(c.title)}&nbsp;›</b>${date ? `<span class="chip ${tone}">${word} ${L.ddayLabel(L.dday(date, today()))}</span>` : ''}</a>
     ${red.length ? `<ul class="plain">${red.map((x) => `<li class="red">${esc(x)}</li>`).join('')}</ul>` : ''}
-    <dl>${rows.map(([k, v]) => kv(k, v)).join('')}</dl>
+    <dl>${rows.map(([k, v]) => (k === '방문일' ? visitRow(plan) : kv(k, v))).join('')}</dl>
     ${info?.must ? '' : rawBox('안내 원문', c.raw?.guide)}
-    <div class="btns">${mapBtn(c)}<a class="btn" href="${to}">${stage === 'need_reserve' ? '예약 잡기' : '자세히'}</a></div></section>`;
+    <div class="btns">${mapBtn(c)}${(stage !== 'need_reserve' && siteBtn(c, '자세히')) || `<a class="btn" href="${to}">${stage === 'need_reserve' ? '예약 잡기' : '자세히'}</a>`}</div></section>`;
 }
 
 function calView() {
@@ -216,7 +219,7 @@ function reserveView(it) {
   }
   const r = info?.reserve || {};
   const phone = r.phone || L.phonesIn(c.raw?.guide)[0] || '';
-  const must = L.mustLines(info);
+  const must = L.mustLines(info, c);
   const opts = info?.menu_options || [];
   const head = `${must.red.length + must.plain.length ? `<section class="card"><h3>필수사항</h3><ul class="plain">${must.red.map((x) => `<li class="red">${esc(x)}</li>`).join('')}${must.plain.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
     <section class="card"><h3>예약${METHOD[r.method] ? ` - ${METHOD[r.method]}` : ''}</h3>
@@ -290,7 +293,7 @@ function writeView(it) {
     ${c.raw?.keywords ? `<section class="card"><h3>키워드</h3><div class="inline"><div>${esc(c.raw.keywords)}</div>
       <button class="btn small" data-act="copy" data-text="${esc(c.raw.keywords)}">복사</button></div></section>` : ''}
     ${listCard('조건', rules)}
-    ${safeUrl(c.url) ? `<div class="btns"><a class="btn" href="${esc(c.url)}" target="_blank" rel="noopener">캠페인 페이지</a></div>` : ''}`;
+    ${siteBtn(c, '캠페인 페이지') ? `<div class="btns">${siteBtn(c, '캠페인 페이지')}</div>` : ''}`;
 }
 
 function placeView(it) {

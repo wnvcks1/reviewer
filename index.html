@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
 :root{--sky:#cfe5f6;--sky-line:#adcdea;--sky-soft:#eef6fc;--ink:#1d2b3a;--sub:#6b7b8c;--line:#e4ebf1;--bg:#f5f8fb;--card:#fff;
---red:#d9434a;--red-soft:#fdecec;--amber:#a86a12;--amber-soft:#fdf2d4;--green:#1c8457;--green-soft:#e2f4ea;--blue:#2c74b3;--mute:#9aa7b3}
+--red:#d9434a;--red-soft:#fdecec;--amber:#a86a12;--amber-soft:#fdf2d4;--green:#1c8457;--green-soft:#e2f4ea;--blue:#2c74b3;--violet:#7a3fb5;--mute:#9aa7b3}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Pretendard","Noto Sans KR","Malgun Gothic",sans-serif}
 body{min-height:100dvh}
@@ -82,6 +82,9 @@ button{cursor:pointer}
 .kv dt{flex:none;width:76px;color:var(--sub);font-weight:600}
 .kv dd{margin:0;flex:1;min-width:0;white-space:pre-wrap;word-break:break-word}
 dl{margin:0}
+.kv.visit{align-items:baseline}.kv.visit dt{color:var(--blue);font-weight:800}
+.kv.visit dd{display:flex;flex-wrap:wrap;gap:0 9px;font-size:17px;font-weight:800;letter-spacing:-.4px}
+.v-date{color:var(--blue)}.v-time{color:var(--violet)}.v-people{color:var(--green)}
 .big{font-size:19px;font-weight:800;letter-spacing:-.3px}
 .cal-head{display:flex;align-items:center;justify-content:space-between;margin:2px 0 8px}
 .cal-head b{font-size:16px}
