@@ -60,7 +60,7 @@ function route() {
 
 /** @param {object} it @returns {string} 그 단계에서 먼저 볼 탭 */
 function firstTab(it) {
-  if (L.needsCheck(it.c, it.plan) && L.ACTIVE.includes(it.stage) && it.c.fetch_state !== 'read_fail') return 'check';
+  if (L.needsCheck(it.c, it.plan) && L.ACTIVE.includes(it.stage)) return 'check';
   if (['need_reserve', 'sms_sent', 'need_receive'].includes(it.stage)) return 'reserve';
   return ['visited', 'submit_requested', 'submit_failed', 'done'].includes(it.stage) ? 'submit' : 'visit';
 }
@@ -124,7 +124,7 @@ function homeView() {
     ${alert.level === 'login' ? '<div class="banner red">PC에서 강남맛집 로그인 필요</div>' : ''}
     ${alert.level === 'red' ? '<div class="banner red">PC 수집 실패</div>' : ''}
     <section class="card count">${TALLY.map(([name, label]) => `<a href="#/tally/${name}"><small>${label}</small><b>${t[name].length}</b></a>`).join('')}</section>
-    <p class="sync ${alert.level}">${alert.at ? `수집 ${stamp(alert.at)}` : '수집 기록 없음'}${waitingUp ? ` · 올리는 중 ${waitingUp}` : ''}</p>
+    <p class="sync ${alert.level}">${alert.at ? `수집 ${stamp(alert.at)}` : '수집 기록 없음'}${alert.failed ? ` · ${alert.failed}개는 다음 수집 때 다시 읽음` : ''}${waitingUp ? ` · 올리는 중 ${waitingUp}` : ''}</p>
     ${legend(Object.keys(EVENT))}
     <h2>오늘 할 일</h2>
     ${list.map((x) => `<a class="row" href="${href(find(x.key).c, x.tab)}" ${link}><i class="bar ${x.type}"></i>
@@ -335,16 +335,15 @@ function detailView(it, tab) {
   const tabs = [['reserve', visit ? '예약' : '수령'], ['visit', visit ? '방문' : '안내'], ['write', '글'], ...(c.raw?.address ? [['place', '위치']] : []), ['submit', '제출']];
   const left = c.dates?.review_end && L.ACTIVE.includes(stage) ? L.dday(c.dates.review_end, today()) : null;
   const cur = TABS[tab] ? tab : firstTab(it);
-  const readFail = c.fetch_state === 'read_fail';
   return `<header class="top">${BACK}<h1>${esc(c.title)}</h1><div class="grow"></div>
       ${c.source === 'manual' ? `<button class="icon" data-act="sheet" data-sheet="manual" data-key="${esc(it.key)}" aria-label="고치기">✎</button>` : ''}</header>
     <div class="chips"><span class="chip ${TONE[stage]}">${L.stageLabel(stage, c.kind)}</span><span class="chip">${esc(siteName(c))}</span><span class="chip">${KIND[c.kind]}</span>
       ${left !== null ? `<span class="chip ${left <= 3 ? 'red' : ''}">마감 ${L.ddayLabel(left)}</span>` : ''}</div>
     ${stage in STEP ? `<div class="steps">${[0, 1, 2, 3, 4].map((i) => `<i class="${i <= STEP[stage] ? 'on' : ''}"></i>`).join('')}</div>` : ''}
-    ${readFail ? '<div class="banner red">PC가 이 캠페인을 못 읽음</div>' : ''}
-    ${L.needsCheck(c, plan) && cur !== 'check' && !readFail ? `<a class="banner amber" href="${href(c, 'check')}" data-replace style="text-decoration:none">확인할 것 ›</a>` : ''}
-    <nav class="seg">${tabs.map(([t, label]) => `<a class="${t === cur ? 'on' : ''}" href="${href(c, t)}" data-replace>${label}</a>`).join('')}</nav>
-    ${TABS[cur](it)}`;
+    ${L.needsCheck(c, plan) && cur !== 'check' ? `<a class="banner amber" href="${href(c, 'check')}" data-replace style="text-decoration:none">확인할 것 ›</a>` : ''}
+    ${L.unread(c) ? `<div class="banner amber">${L.UNREAD_NOTE}</div><div class="btns">${siteBtn(c, `${esc(siteName(c))}에서 보기`)}</div>`
+    : `<nav class="seg">${tabs.map(([t, label]) => `<a class="${t === cur ? 'on' : ''}" href="${href(c, t)}" data-replace>${label}</a>`).join('')}</nav>
+    ${TABS[cur](it)}`}`;
 }
 
 function settingsSheet() {
@@ -529,7 +528,7 @@ const forms = {
 async function demoApi() {
   const { demoState } = await import('./demo.js');
   const mem = new Map([['rv.key', JSON.stringify('demo')], ['rv.link', JSON.stringify({ status: 'ok' })],
-    ['rv.cache', JSON.stringify(demoState(today()))], ['rv.profile', JSON.stringify({ name: '홍길동', phone: '010-0000-0000', nick: '길동이' })]]);
+    ['rv.cache', JSON.stringify(demoState(today(), new URLSearchParams(location.search).get('demo')))], ['rv.profile', JSON.stringify({ name: '홍길동', phone: '010-0000-0000', nick: '길동이' })]]);
   const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
   return createApi({ url: '', key: '', storage, fetch: async () => { throw new TypeError('demo'); } });
 }

@@ -1,8 +1,11 @@
 // 시험판(?demo)에서만 쓰는 가짜 캠페인. 실제 가게·전화번호가 아님.
 import { ymd, toDate } from './lib.js';
 
-/** @param {string} today 'YYYY-MM-DD' @returns {object} 오늘 기준으로 날짜를 맞춘 가짜 상태 */
-export function demoState(today) {
+/**
+ * @param {string} today 'YYYY-MM-DD' @param {string} [variant] 'readfail' = PC 가 캠페인 페이지를 못 읽은 때의 모습(?demo=readfail)
+ * @returns {object} 오늘 기준으로 날짜를 맞춘 가짜 상태
+ */
+export function demoState(today, variant) {
   const day = (n) => { const d = toDate(today); d.setDate(d.getDate() + n); return ymd(d); };
   const base = { source: 'collector', site: 'gangnam', channel: 'Blog', kind: 'visit', fetch_state: 'ok', check_reasons: [], url: 'https://example.com/' };
   const write = { min_chars: 1000, min_photos: 15, video: true, min_videos: 1, map_link: true, kw_title: 1, kw_body: 3, extra: ['인스타에도 올리기'] };
@@ -45,6 +48,12 @@ export function demoState(today) {
       dates: { announce: day(3), review_end: null }, raw_hash: null, info: null, url: null,
       raw: { site_name: '레뷰', address: '서울 마포구 가상길 21', keywords: '망원 빵집', guide: null } },
   ];
+  if (variant === 'readfail') {
+    const why = (s) => ['읽기 실패: Page.goto: Timeout 30000ms exceeded.', `목록 상태: ${s}`];
+    Object.assign(campaigns[0], { fetch_state: 'read_fail', check_reasons: why('selected') });     // 옛 수집기가 남긴 표시 — 읽어 둔 내용은 그대로 있음
+    ['applied', 'selected'].forEach((s, i) => campaigns.push({ ...base, cid: `n${i}`, title: `[서울 강남] 새로 신청한 가게 ${i + 1}`, offer: null, channel: null, site_status: s,
+      selected_at: null, fetch_state: 'read_fail', check_reasons: why(s), dates: null, raw: null, raw_hash: null, info: null, url: `https://example.com/cp/?id=n${i}` }));   // 한 번도 못 읽음
+  }
   return {
     campaigns,
     plans: {
@@ -53,7 +62,7 @@ export function demoState(today) {
     },
     submits: [{ id: 1, req_id: 'demo-1', site: 'gangnam', cid: 'd4', url: 'https://blog.naver.com/demo/1', status: 'failed',
       message: '스폰서배너를 리뷰에 삽입해주세요.', requested_at: `${day(-1)}T09:00:00Z` }],
-    runs: [{ site: 'gangnam', ok: true, finished_at: new Date(Date.now() - 3 * 3600e3).toISOString(), message: null }],
+    runs: [{ site: 'gangnam', ok: true, finished_at: new Date(Date.now() - 3 * 3600e3).toISOString(), message: null, counts: { failed: variant === 'readfail' ? 3 : 0 } }],
     at: new Date().toISOString(),
   };
 }

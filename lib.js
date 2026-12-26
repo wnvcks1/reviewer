@@ -112,6 +112,13 @@ export function effectiveInfo(c) {
   return c.info || null;
 }
 
+/**
+ * PC 가 아직 한 번도 못 읽은 캠페인(제목·상태만 앎). 읽어 둔 것이 있으면 그 뒤 읽기에 실패해도 못 읽은 것이 아님 — 직전 내용을 그대로 보여 줌.
+ * @param {object} c 캠페인 @returns {boolean}
+ */
+export const unread = (c) => c.fetch_state === 'read_fail' && !c.raw;
+export const UNREAD_NOTE = 'PC가 아직 못 읽음 · 다음 수집 때 다시 읽음';
+
 /** 신청할 때 늘 같이 쓰는 곳 (Chan 2026-12-17) */
 const USUAL = ['네이버 클립', '당근 스토리'];
 
@@ -147,7 +154,6 @@ export function mustLines(info, c = {}) {
 
 /** @param {object} c @param {object} [plan] @returns {boolean} PC 가 날짜를 못 믿겠다고 한 것을 내가 아직 안 봤는지 (정리본 자체는 확인받지 않음) */
 export function needsCheck(c, plan = {}) {
-  if (c.fetch_state === 'read_fail') return true;
   return c.fetch_state === 'check' && (plan.info_ok_hash ?? null) !== (c.raw_hash ?? null);
 }
 
@@ -280,6 +286,7 @@ export function peopleText(c, info) {
  * @returns {{red:string[], rows:[string,string][]}} red = 빨간 제한, rows = [이름, 내용]
  */
 export function brief({ c, plan, stage, info }) {
+  if (unread(c)) return { red: [], rows: [['안내', UNREAD_NOTE]] };
   const w = info?.write || {};
   const m = info?.must || {};
   const opts = info?.menu_options || [];
@@ -378,16 +385,15 @@ export function todos(items, todayStr) {
     if (!ACTIVE.includes(stage)) continue;
     const add = (kind, type, text, tab) => out.push({ key, kind, type, text, tab, title: c.title });
     if (stage === 'submit_failed') add('submit', 'deadline', '제출 확인', 'submit');
-    if (c.fetch_state === 'read_fail') add('read', 'etc', '읽기 실패', 'visit');
     const left = c.dates?.review_end ? dday(c.dates.review_end, todayStr) : null;
     if (left !== null && left <= 3 && stage !== 'submit_requested') add('due', 'deadline', `마감 ${ddayLabel(left)}`, 'submit');
     const visit = plan.visit_at && !plan.visited ? dday(plan.visit_at, todayStr) : null;
     if (visit === 0 || visit === 1) add('visit', 'visit', `${visit ? '내일' : '오늘'} 방문 ${plan.visit_at.slice(11, 16)}`, 'visit');
-    if (needsCheck(c, plan) && c.fetch_state !== 'read_fail') add('check', 'etc', '확인할 것', 'check');
+    if (needsCheck(c, plan)) add('check', 'etc', '확인할 것', 'check');
     if (stage === 'need_reserve') add('reserve', 'reserve', '예약 잡기', 'reserve');
     if (stage === 'visited' || (stage === 'confirmed' && visit < 0)) add('write', 'deadline', '글 쓰고 제출', 'submit');
   }
-  const order = ['submit', 'read', 'due', 'visit', 'check', 'reserve', 'write'];
+  const order = ['submit', 'due', 'visit', 'check', 'reserve', 'write'];
   return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
 }
 
@@ -411,11 +417,11 @@ export function calendarEvents(items) {
 /**
  * 마지막 수집 상태.
  * @param {object[]} runs 최근 순 수집 기록 @param {string} nowIso
- * @returns {{level:'none'|'ok'|'yellow'|'red'|'login', at:string|null}} at = 마지막으로 성공한 시각
+ * @returns {{level:'none'|'ok'|'yellow'|'red'|'login', at:string|null, failed:number}} at = 마지막으로 성공한 시각, failed = 방금 회차에 못 읽은 캠페인 수
  */
 export function syncAlert(runs, nowIso) {
   const at = runs.find((r) => r.ok)?.finished_at || null;
-  if (!runs.length) return { level: 'none', at };
-  if (!runs[0].ok) return { level: runs[0].message === 'login' ? 'login' : 'red', at };
-  return { level: new Date(nowIso) - new Date(at) > 86400000 ? 'yellow' : 'ok', at };
+  if (!runs.length) return { level: 'none', at, failed: 0 };
+  if (!runs[0].ok) return { level: runs[0].message === 'login' ? 'login' : 'red', at, failed: 0 };
+  return { level: new Date(nowIso) - new Date(at) > 86400000 ? 'yellow' : 'ok', at, failed: runs[0].counts?.failed || 0 };
 }

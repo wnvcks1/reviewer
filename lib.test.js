@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   stageOf, tally, slots, dayOff, fillTemplate, missingSlots, smsHref, mapHref, dday, ddayLabel, fmtDate, fmtTime,
-  effectiveInfo, needsCheck, availText, mustLines, uploadTo, siteHref, offerText, smsTemplate, brief, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn,
+  effectiveInfo, needsCheck, availText, mustLines, uploadTo, siteHref, offerText, smsTemplate, brief, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn, unread,
 } from './lib.js';
 
 const TODAY = '2026-12-13';
@@ -154,7 +154,23 @@ test('정리본: PC 가 만든 그대로 쓰고, 날짜가 의심스러울 때�
   assert.equal(needsCheck(camp({ info: null }), {}), false);
   assert.equal(needsCheck(camp({ info: null, fetch_state: 'check' }), {}), true);       // 날짜가 의심스러움
   assert.equal(needsCheck(camp({ info: null, fetch_state: 'check' }), plan), false);    // 내가 확인함
-  assert.equal(needsCheck(camp({ info: INFO, fetch_state: 'read_fail' }), plan), true);
+  assert.equal(needsCheck(camp({ info: INFO, fetch_state: 'read_fail' }), plan), false);  // PC 가 못 읽은 것은 내가 확인할 일이 아님
+});
+
+test('PC 가 못 읽은 캠페인: 읽어 둔 것은 그대로 보이고 할 일로 안 뜸', () => {
+  // 2026-12-26 0시: 사이트가 안 열려 21건이 한꺼번에 '읽기 실패'가 되며 홈이 그 줄로 덮임
+  const kept = camp({ info: INFO, raw: { guide: 'x', address: '서울 마포구 가상로 1' }, fetch_state: 'read_fail' });
+  const fresh = camp({ cid: '2', title: '새 가게', site_status: 'applied', selected_at: null, fetch_state: 'read_fail', raw: null, info: null, dates: null });
+  assert.equal(unread(kept), false);                        // 읽어 둔 것이 있으면 못 읽은 것이 아님
+  assert.equal(unread(fresh), true);
+  const items = itemsOf({ campaigns: [kept, fresh], plans: {}, submits: [] });
+  assert.deepEqual(todos(items, TODAY).map((t) => `${t.key}:${t.kind}`), ['gangnam/1:reserve']);
+  assert.ok(brief(items[0]).rows.some(([k, v]) => k === '주소' && v === '서울 마포구 가상로 1'));
+  assert.deepEqual(brief(items[1]), { red: [], rows: [['안내', 'PC가 아직 못 읽음 · 다음 수집 때 다시 읽음']] });
+  const now = '2026-12-13T12:00:00Z';
+  assert.equal(syncAlert([{ ok: true, finished_at: '2026-12-13T00:00:00Z', counts: { failed: 3 } }], now).failed, 3);
+  assert.equal(syncAlert([{ ok: true, finished_at: '2026-12-13T00:00:00Z' }], now).failed, 0);
+  assert.equal(syncAlert([{ ok: false, message: 'x', finished_at: '2026-12-13T00:00:00Z', counts: { failed: 3 } }], now).failed, 0);   // 실패 회차는 빨간 줄 하나로
 });
 
 test('필수사항: 제한은 빨강으로 따로, 글 쓰는 법은 안 넣음', () => {
