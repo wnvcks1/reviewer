@@ -209,6 +209,14 @@ test('예약 문자: 닉네임은 PC 가 넣어 준 것이 먼저, 없으면 설
   assert.ok(smsTemplate(null, '').includes('합니다. 체험단에 선정해주신거에'));                    // 사이트 이름을 안 적은 손 추가 캠페인
 });
 
+test('예약 문자: 어느 가게 체험단인지 첫 줄에 적음', () => {
+  const head = (site, title) => smsTemplate({ reserve: { nick: '길동이' } }, site, undefined, title).split('\n')[0];
+  const line = (who) => `안녕하세요. 네이버 블로거 길동이라고 합니다. ${who}체험단에 선정해주신거에 감사드립니다.`;
+  assert.equal(head('강남맛집', '[서울 용산] 모토카레시'), line('강남맛집 [서울 용산] 모토카레시 '));
+  assert.equal(head('', ' 숲속베이커리 망원점 '), line('숲속베이커리 망원점 '));                       // 사이트 이름을 안 적은 손 추가 캠페인
+  assert.equal(head('강남맛집'), line('강남맛집 '));                                               // 제목을 모르면 사이트 이름만
+});
+
 test('제공은 한 덩어리로, 같은 말은 한 번만', () => {
   assert.equal(offerText({ offer: '4만원 체험권 (2인기준)' }, { support: '4만원 체험권 (2인 기준)', menu: null }), '4만원 체험권 (2인 기준)');
   assert.equal(offerText({ offer: 'x' }, { support: 'A 또는 B 중 택1', menu: 'A 또는 B', menu_options: ['A', 'B'] }), 'A 또는 B 중 택1');
