@@ -415,14 +415,30 @@ export function calendarEvents(items) {
   return out;
 }
 
+const LEVEL_RANK = { none: 0, ok: 1, yellow: 2, red: 3, login: 4 };
+const STALE_MS = { seoulouba: 36 * 3600000 };   // 하루 한 번(오후) 도는 사이트는 36시간까지 정상, 나머지는 24시간
+
 /**
- * 마지막 수집 상태.
- * @param {object[]} runs 최근 순 수집 기록 @param {string} nowIso
- * @returns {{level:'none'|'ok'|'yellow'|'red'|'login', at:string|null, failed:number}} at = 마지막으로 성공한 시각, failed = 방금 회차에 못 읽은 캠페인 수
+ * 마지막 수집 상태. 사이트마다 따로 보고 가장 나쁜 쪽을 돌려줌.
+ * @param {object[]} runs 최근 순 수집 기록(사이트가 섞여 있어도 됨) @param {string} nowIso
+ * @returns {{level:'none'|'ok'|'yellow'|'red'|'login', site:string|undefined, at:string|null, failed:number}} level·site = 가장 나쁜 사이트, at = 마지막으로 성공한 시각(사이트 통틀어), failed = 방금 회차에 못 읽은 캠페인 수(합계)
  */
 export function syncAlert(runs, nowIso) {
-  const at = runs.find((r) => r.ok)?.finished_at || null;
-  if (!runs.length) return { level: 'none', at, failed: 0 };
-  if (!runs[0].ok) return { level: runs[0].message === 'login' ? 'login' : 'red', at, failed: 0 };
-  return { level: new Date(nowIso) - new Date(at) > 86400000 ? 'yellow' : 'ok', at, failed: runs[0].counts?.failed || 0 };
+  if (!runs.length) return { level: 'none', site: undefined, at: null, failed: 0 };
+  let worst = { level: 'none', site: undefined };
+  let at = null;
+  let failed = 0;
+  for (const site of new Set(runs.map((r) => r.site))) {
+    const mine = runs.filter((r) => r.site === site);
+    const okAt = mine.find((r) => r.ok)?.finished_at || null;
+    if (okAt && (!at || okAt > at)) at = okAt;
+    let level;
+    if (!mine[0].ok) level = mine[0].message === 'login' ? 'login' : 'red';
+    else {
+      level = new Date(nowIso) - new Date(okAt) > (STALE_MS[site] || 86400000) ? 'yellow' : 'ok';
+      failed += mine[0].counts?.failed || 0;
+    }
+    if (LEVEL_RANK[level] > LEVEL_RANK[worst.level]) worst = { level, site };
+  }
+  return { ...worst, at, failed };
 }

@@ -270,6 +270,26 @@ test('마지막 수집 표시', () => {
   assert.equal(syncAlert([{ ok: false, message: 'x', finished_at: '2026-12-13T09:00:00Z' }], now).level, 'red');
 });
 
+test('수집 표시는 사이트마다 따로 보고 가장 나쁜 쪽을 보여 줌', () => {
+  const now = '2026-12-28T12:00:00Z';
+  const g = (over) => ({ site: 'gangnam', ok: true, finished_at: '2026-12-28T10:00:00Z', ...over });
+  const s = (over) => ({ site: 'seoulouba', ok: true, finished_at: '2026-12-28T09:00:00Z', ...over });
+  const fine = syncAlert([g(), s()], now);
+  assert.deepEqual([fine.level, fine.at, fine.failed], ['ok', '2026-12-28T10:00:00Z', 0]);
+  // 서울오빠만 로그인이 풀리면 서울오빠 이름으로, 강남맛집 성공 시각은 그대로
+  const lost = syncAlert([g(), s({ ok: false, message: 'login' }), s({ finished_at: '2026-12-27T09:00:00Z' })], now);
+  assert.equal(lost.level, 'login'); assert.equal(lost.site, 'seoulouba'); assert.equal(lost.at, '2026-12-28T10:00:00Z');
+  // 강남맛집 최신 회차(23:50)가 실패 → 서울오빠는 멀쩡해도 강남맛집이 빨강
+  assert.equal(syncAlert([g({ ok: false, message: 'x' }), s()], now).site, 'gangnam');
+  // 하루 한 번 도는 서울오빠는 30시간 전이라도 정상, 강남맛집은 30시간 전이면 노랑
+  const old = '2026-12-27T06:00:00Z';
+  assert.equal(syncAlert([s({ finished_at: old })], now).level, 'ok');
+  assert.equal(syncAlert([g({ finished_at: old })], now).level, 'yellow');
+  assert.equal(syncAlert([s({ finished_at: '2026-12-26T09:00:00Z' })], now).level, 'yellow');
+  // 못 읽은 캠페인 수는 사이트 합계, 실패한 사이트는 0으로 셈
+  assert.equal(syncAlert([g({ counts: { failed: 2 } }), s({ counts: { failed: 1 } })], now).failed, 3);
+});
+
 test('고를 메뉴가 있으면 문자 양식에 메뉴 칸이 항상 있음', () => {
   const of = (template, menu_options) => smsTemplate({ reserve: { template }, menu_options }, '강남맛집').split('\n\n').slice(1, -1).join('\n\n');
   assert.equal(of('가게/{성함}/{인원}', ['A', 'B']), '가게/{성함}/{인원}/{메뉴}');

@@ -4,7 +4,7 @@ import { createApi } from './api.js';
 import * as L from './lib.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
-const SITE = { gangnam: '강남맛집' };
+const SITE = { gangnam: '강남맛집', seoulouba: '서울오빠' };
 const KIND = { visit: '방문형', delivery: '배송형', press: '기자단' };
 const TONE = { waiting: 'amber', need_reserve: 'green', sms_sent: 'green', confirmed: 'blue', visited: 'red', need_receive: 'sky',
   submit_requested: 'sky', submit_failed: 'red', done: 'mute', dropped: 'mute', ended: 'mute', missed: 'mute' };
@@ -121,7 +121,7 @@ function homeView() {
   return `<header class="top"><h1>체험단</h1><div class="grow"></div>
       <button class="icon ${ui.busy ? 'spin' : ''}" data-act="sync" aria-label="새로고침">↻</button>
       <button class="icon" data-act="sheet" data-sheet="settings" aria-label="설정">⚙</button></header>
-    ${alert.level === 'login' ? '<div class="banner red">PC에서 강남맛집 로그인 필요</div>' : ''}
+    ${alert.level === 'login' ? `<div class="banner red">PC에서 ${SITE[alert.site] || '체험단 사이트'} 로그인 필요</div>` : ''}
     ${alert.level === 'red' ? '<div class="banner red">PC 수집 실패</div>' : ''}
     <section class="card count">${TALLY.map(([name, label]) => `<a href="#/tally/${name}"><small>${label}</small><b>${t[name].length}</b></a>`).join('')}</section>
     <p class="sync ${alert.level}">${alert.at ? `수집 ${stamp(alert.at)}` : '수집 기록 없음'}${alert.failed ? ` · ${alert.failed}개는 다음 수집 때 다시 읽음` : ''}${waitingUp ? ` · 올리는 중 ${waitingUp}` : ''}</p>

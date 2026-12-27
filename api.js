@@ -117,7 +117,7 @@ export function createApi({ url, key, fetch, storage, now = () => new Date().toI
       await flush();
       const [campaigns, plans, submits, runs] = await Promise.all([
         rest('GET', 'rv_campaigns?select=*'), rest('GET', 'rv_my_plans?select=site,cid,data'),
-        rest('GET', 'rv_submits?select=*&order=id'), rest('GET', 'rv_sync_runs?select=*&order=id.desc&limit=5')]);
+        rest('GET', 'rv_submits?select=*&order=id'), rest('GET', 'rv_sync_runs?select=*&order=id.desc&limit=12')]);
       write('rv.cache', { campaigns, submits, runs, at: now(), plans: Object.fromEntries(plans.map((p) => [`${p.site}/${p.cid}`, p.data])) });
       return this.state();
     },
