@@ -17,6 +17,7 @@ const ICON = {
   home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   cal: '<path d="M7 2v3M17 2v3M3 9h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
   list: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  abroad: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
 };
 
 const root = document.querySelector('#app');
@@ -191,6 +192,12 @@ function listView() {
     <div class="chips">${['all', ...names].map((n) => `<button class="chip pick ${ui.filter === n ? 'sky' : ''}" data-act="filter" data-v="${esc(n)}">${n === 'all' ? '전체' : esc(n)}</button>`).join('')}</div>
     ${groups || '<p class="empty">없음</p>'}
     <button class="fab" data-act="sheet" data-sheet="manual" aria-label="손으로 추가">+</button>`;
+}
+
+/** 해외 탭. 아직 자리만 있음(무엇으로 채울지는 해외-협찬-조사.md 7절) @returns {string} */
+function abroadView() {
+  return `<header class="top"><h1>해외</h1></header>
+    <p class="empty">준비 중</p>`;
 }
 
 /**
@@ -387,9 +394,9 @@ function render() {
   if (!api.linked()) { root.innerHTML = linkView(); return; }
   const { page, name, key, tab } = route();
   const it = page === 'c' ? find(key) : null;
-  const body = it ? detailView(it, tab) : page === 'cal' ? calView() : page === 'list' ? listView() : page === 'tally' ? tallyView(name) : homeView();
-  const cur = it ? '' : ['cal', 'list'].includes(page) ? page : 'home';
-  const bar = cur ? `<nav class="tabbar">${[['home', '홈'], ['cal', '달력'], ['list', '목록']].map(([p, label]) => `<a class="${p === cur ? 'on' : ''}" href="#/${p}"><svg viewBox="0 0 24 24">${ICON[p]}</svg>${label}</a>`).join('')}</nav>` : '';
+  const body = it ? detailView(it, tab) : page === 'cal' ? calView() : page === 'list' ? listView() : page === 'abroad' ? abroadView() : page === 'tally' ? tallyView(name) : homeView();
+  const cur = it ? '' : ['cal', 'list', 'abroad'].includes(page) ? page : 'home';
+  const bar = cur ? `<nav class="tabbar">${[['home', '홈'], ['cal', '달력'], ['list', '목록'], ['abroad', '해외']].map(([p, label]) => `<a class="${p === cur ? 'on' : ''}" href="#/${p}"><svg viewBox="0 0 24 24">${ICON[p]}</svg>${label}</a>`).join('')}</nav>` : '';
   const sheet = ui.sheet ? `<div class="sheet-bg" data-act="close"><div class="sheet">${ui.sheet.name === 'settings' ? settingsSheet() : manualSheet(ui.sheet.key)}</div></div>` : '';
   root.innerHTML = body + bar + sheet + (ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '');
 }
