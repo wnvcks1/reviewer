@@ -281,7 +281,7 @@ function reserveView(it) {
 function visitView(it) {
   const { c, plan, info, key } = it;
   const done = plan.checks || {};
-  const shoot = info?.shoot || [];
+  const shoot = [...L.shootOwn(info), ...(c.kind === 'visit' ? L.SHOOT_TIPS : [])];
   return `<section class="card"><h3>제공</h3><div class="offer">${esc(L.offerText(c, info))}</div><dl>${kv('예약 가능', L.availText(info))}</dl></section>
     ${shoot.length ? `<section class="card"><h3>찍을 것</h3>${shoot.map((s) => `<label class="check"><input type="checkbox" data-check="${esc(key)}"
       value="${esc(s)}" ${done[s] ? 'checked' : ''}><span>${esc(s)}</span></label>`).join('')}</section>` : ''}

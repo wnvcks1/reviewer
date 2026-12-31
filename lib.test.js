@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   stageOf, tally, slots, dayOff, fillTemplate, missingSlots, smsHref, mapHref, dday, ddayLabel, fmtDate, fmtTime,
-  effectiveInfo, needsCheck, availText, mustLines, uploadTo, siteHref, offerText, smsTemplate, brief, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn, unread,
+  effectiveInfo, needsCheck, availText, mustLines, uploadTo, siteHref, offerText, smsTemplate, brief, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn, unread, shootOwn, SHOOT_TIPS,
 } from './lib.js';
 
 const TODAY = '2026-12-13';
@@ -381,4 +381,13 @@ test('양식의 선정 날짜 칸은 발표일로 채움', () => {
   assert.match(tpl('○월 ○일에 선정된 강남맛집 (길동이,{성함})입니다. {날짜} {시간}', '2026-12-16'), /\n12월 16일에 선정된 강남맛집 \(길동이,\{성함\}\)입니다\. \{날짜\} \{시간\}\n/);
   assert.match(tpl('{날짜}에 선정된 사람입니다. {날짜} 방문', '2026-12-06'), /\n12월 6일에 선정된 사람입니다\. \{날짜\} 방문\n/);   // 정리기가 방문 날짜 칸으로 잘못 옮긴 경우
   assert.match(tpl('○월 ○일에 선정된', null), /○월 ○일에 선정된/);                                                          // 발표일을 모르면 그대로 둠
+});
+
+test('찍을 것: 어느 가게에나 붙는 줄은 빼고 그 가게만의 것만 남김', () => {
+  assert.deepEqual(shootOwn({ shoot: ['사진 다양하게 정성껏 촬영', '동영상 촬영', '동영상', '다양한 사진', '사진을 정성껏 다양하게 찍기', '인테리어',
+    '다양한 사진 15장 이상', '영상 1개 또는 GIF', '동영상: 메인 메뉴 위주'] }), ['인테리어', '다양한 사진 15장 이상', '영상 1개 또는 GIF', '동영상: 메인 메뉴 위주']);
+  assert.deepEqual(shootOwn(null), []);
+  assert.equal(SHOOT_TIPS.length, 5);
+  const rows = Object.fromEntries(brief({ c: camp(), plan: {}, stage: 'need_reserve', info: { ...INFO, shoot: ['동영상 촬영', '메뉴판'] } }).rows);
+  assert.match(rows['할 일'], /찍기: 메뉴판$/);
 });

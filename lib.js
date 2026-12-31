@@ -281,6 +281,24 @@ export function peopleText(c, info) {
   return [n && `${n[1]}인 기준`, min > 1 && `${min}명부터`].filter(Boolean).join(' · ');
 }
 
+/** 늘 쓰는 촬영 요령 (Chan 2026-12-31). 방문 캠페인의 '찍을 것' 끝에 붙음 */
+export const SHOOT_TIPS = [
+  '2배줌·3배줌으로 광각 활용하기 (0.6배 하지 말기)',
+  '상대방 휴대폰 플래시에 휴지를 대고 비춘 후 촬영하기',
+  '태양 같은 자연광이 들어오는 창가 자리 앉기',
+  '인물사진으로 찍기',
+  '다양한 각도로 음식 사진 찍기 (45도, 2x, 항공샷, 젓가락 집어서, 음식 들고)',
+];
+
+/**
+ * 가이드에서 뽑은 찍을 것 가운데 그 가게만의 것. '사진 다양하게 정성껏 촬영'·'동영상 촬영'처럼 어느 가게에나 붙는 줄은 뺌.
+ * @param {object|null} info 정리본
+ * @returns {string[]}
+ */
+export function shootOwn(info) {
+  return (info?.shoot || []).filter((s) => s.replace(/동?영상|사진을?|다양(한|하게)|정성껏|촬영|찍기|\s/g, ''));
+}
+
 /**
  * 목록 카드 한 장에 들어갈 내용. 모르는 항목은 줄을 만들지 않음.
  * @param {{c:object,plan:object,stage:string,info:object|null}} it itemsOf 항목
@@ -301,7 +319,7 @@ export function brief({ c, plan, stage, info }) {
     ['인원', peopleText(c, info)],
     [opts.length > 1 ? '메뉴 택1' : '메뉴', opts.length > 1 ? opts.map(price).join('\n') : info?.menu],
     ['방문 가능', c.kind === 'visit' && info && !going && stage !== 'done' && availText(info)],
-    ['할 일', [...(m.visit || []), (info?.shoot || []).length && `찍기: ${info.shoot.join(' · ')}`].filter(Boolean).join('\n')],
+    ['할 일', [...(m.visit || []), shootOwn(info).length && `찍기: ${shootOwn(info).join(' · ')}`].filter(Boolean).join('\n')],
     ['올릴 곳', uploadTo(c, info).join(' · ')],
     ['글', info?.write && [size, (w.kw_title || w.kw_body) && `키워드 ${[w.kw_title && `제목 ${w.kw_title}회`, w.kw_body && `본문 ${w.kw_body}회`].filter(Boolean).join(' · ')}`,
       c.site === 'gangnam' && '스폰서 배너를 글 맨 위에 (PC에서 복사)', ...(w.extra || [])].filter(Boolean).join('\n')],
