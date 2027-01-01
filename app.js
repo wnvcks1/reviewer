@@ -232,7 +232,7 @@ function reserveView(it) {
     <section class="card"><h3>예약${METHOD[r.method] ? ` - ${METHOD[r.method]}` : ''}</h3>
     <div class="inline"><div class="big">${esc(phone) || '번호 없음'}</div>${phone ? `<button class="btn small" data-act="copy" data-text="${esc(phone)}">복사</button><a class="btn small" href="tel:${phone.replace(/\D/g, '')}">전화</a>` : ''}</div>
     <dl>${kv('조건', [r.note, c.raw?.reserve_note].filter(Boolean).join('\n'))}${kv('예약 가능', L.availText(info))}</dl></section>
-    <section class="card"><h3>제공</h3><div class="offer">${esc(L.offerText(c, info))}</div></section>`;
+    <section class="card"><h3>제공</h3><div class="offer">${esc(L.offerText(c, info))}</div>${c.raw?.applied_menu ? `<div class="offer">신청한 메뉴: ${esc(c.raw.applied_menu)}</div>` : ''}</section>`;
   if (plan.visit_at && stage !== 'need_reserve') {
     const next = { sms_sent: ['예약 확정', { confirmed: true }], confirmed: ['방문 완료', { visited: true }] }[stage];
     const again = { visit_at: null, sms_sent_at: null, confirmed: false, visited: false };
@@ -241,7 +241,7 @@ function reserveView(it) {
       <div class="btns">${next ? `<button class="btn dark" data-act="plan" data-key="${k}" data-patch="${esc(JSON.stringify(next[1]))}">${next[0]}</button>` : ''}
       <button class="btn" data-act="plan" data-key="${k}" data-patch="${esc(JSON.stringify(again))}">다시 잡기</button></div></section>`;
   }
-  const p = (ui.pick[key] ||= { month: today().slice(0, 7), date: null, time: null, people: plan.people || 2, menu: null, body: null, tail: '' });
+  const p = (ui.pick[key] ||= { month: today().slice(0, 7), date: null, time: null, people: plan.people || 2, menu: L.appliedPick(c, info), body: null, tail: '' });
   const min = r.min_people || 1;
   p.people = Math.max(min, p.people);
   const [y, m] = p.month.split('-').map(Number);

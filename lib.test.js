@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   stageOf, tally, slots, dayOff, fillTemplate, missingSlots, smsHref, mapHref, dday, ddayLabel, fmtDate, fmtTime,
-  effectiveInfo, needsCheck, availText, mustLines, uploadTo, siteHref, offerText, smsTemplate, brief, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn, unread, shootOwn, SHOOT_TIPS,
+  effectiveInfo, needsCheck, availText, mustLines, uploadTo, siteHref, offerText, smsTemplate, brief, applyOutbox, itemsOf, todos, calendarEvents, monthGrid, syncAlert, phonesIn, unread, shootOwn, SHOOT_TIPS, appliedPick,
 } from './lib.js';
 
 const TODAY = '2026-12-13';
@@ -171,6 +171,18 @@ test('PC 가 못 읽은 캠페인: 읽어 둔 것은 그대로 보이고 할 일
   assert.equal(syncAlert([{ ok: true, finished_at: '2026-12-13T00:00:00Z', counts: { failed: 3 } }], now).failed, 3);
   assert.equal(syncAlert([{ ok: true, finished_at: '2026-12-13T00:00:00Z' }], now).failed, 0);
   assert.equal(syncAlert([{ ok: false, message: 'x', finished_at: '2026-12-13T00:00:00Z', counts: { failed: 3 } }], now).failed, 0);   // 실패 회차는 빨간 줄 하나로
+});
+
+test('신청한 메뉴: 카드에 보이고 예약 화면의 메뉴 선택지를 미리 고름', () => {
+  const info = { ...INFO, menu_options: ['오코노미야끼', '야끼소바'] };
+  const c = camp({ raw: { guide: 'x', applied_menu: '오코노미야끼, 1인 1음료' } });
+  assert.equal(appliedPick(c, info), '오코노미야끼');
+  assert.equal(appliedPick(c, { ...INFO, menu_options: ['야끼소바'] }), null);    // 선택지에 없으면 미리 고르지 않음
+  assert.equal(appliedPick(camp({ raw: { guide: 'x' } }), info), null);
+  const it = itemsOf({ campaigns: [{ ...c, info }], plans: {}, submits: [] })[0];
+  assert.ok(brief(it).rows.some(([k, v]) => k === '신청한 메뉴' && v === '오코노미야끼, 1인 1음료'));
+  const plain = itemsOf({ campaigns: [camp({ raw: { guide: 'x' }, info })], plans: {}, submits: [] })[0];
+  assert.ok(!brief(plain).rows.some(([k]) => k === '신청한 메뉴'));
 });
 
 test('필수사항: 제한은 빨강으로 따로, 글 쓰는 법은 안 넣음', () => {

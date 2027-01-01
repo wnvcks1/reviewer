@@ -274,6 +274,15 @@ export function offerText(c, info) {
   return [base, ...[info?.menu, ...(info?.menu_options || [])].filter((x) => x && !base.includes(x))].filter(Boolean).join('\n');
 }
 
+/**
+ * 신청할 때 고른 메뉴(신청 선택 칸의 `선택 메뉴:`)와 같은 메뉴 선택지. 예약 화면에서 미리 골라 둠.
+ * @param {object} c 캠페인 @param {object|null} info 정리본 @returns {string|null} 없거나 선택지에 없으면 null
+ */
+export function appliedPick(c, info) {
+  const a = c.raw?.applied_menu;
+  return (a && (info?.menu_options || []).find((o) => a.includes(o))) || null;
+}
+
 /** @param {object} c @param {object|null} info 정리본 @returns {string} 몇 명 기준인지 ('2인 기준 · 2명부터'). 안내에 없으면 '' */
 export function peopleText(c, info) {
   const n = /(\d+)\s*인/.exec(c.offer || '') || /(\d+)\s*인\s*기준/.exec(info?.support || '');
@@ -318,6 +327,7 @@ export function brief({ c, plan, stage, info }) {
     ['제공', info?.support || c.offer],
     ['인원', peopleText(c, info)],
     [opts.length > 1 ? '메뉴 택1' : '메뉴', opts.length > 1 ? opts.map(price).join('\n') : info?.menu],
+    ['신청한 메뉴', c.raw?.applied_menu],
     ['방문 가능', c.kind === 'visit' && info && !going && stage !== 'done' && availText(info)],
     ['할 일', [...(m.visit || []), shootOwn(info).length && `찍기: ${shootOwn(info).join(' · ')}`].filter(Boolean).join('\n')],
     ['올릴 곳', uploadTo(c, info).join(' · ')],
